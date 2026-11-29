@@ -8,7 +8,7 @@
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#174e4a">
-  <link rel="stylesheet" href="style.css?v=20261128-01">
+  <link rel="stylesheet" href="style.css?v=20261129-01">
   <style>.sidebar-nav .retired-content{display:none!important}</style>
 </head>
 <body>
@@ -510,13 +510,13 @@
             <div class="card-dot"></div>
             <div class="card-label">文献追踪</div>
             <h2>让新论文主动抵达你的工作台</h2>
-            <p>订阅期刊后，每天北京时间 08:00 自动检查新收录文章；标题、作者、摘要与主题词均保留数据来源。</p>
+            <p>订阅期刊或关键词后，每天北京时间 08:00 自动检查新收录文章；标题、作者、摘要与主题词均保留数据来源。</p>
           </div>
           <div class="tracker-refresh-actions"><button type="button" id="trackerRefresh">立即检查更新</button><button type="button" id="trackerRefreshCategory" hidden disabled>刷新当前分类</button><button type="button" id="trackerRetryFailed" hidden disabled>仅重试失败</button></div>
         </div>
 
         <div class="tracker-stats" id="trackerStats" aria-label="追踪概况">
-          <div><span>追踪期刊</span><b id="trackerJournalCount">0</b></div>
+          <div><span>追踪订阅</span><b id="trackerJournalCount">0</b></div>
           <div><span>已收录文章</span><b id="trackerArticleCount">0</b></div>
           <div><span>最近检查</span><b id="trackerLastCheck">尚未检查</b></div>
           <div><span>自动更新</span><b>每天 08:00</b></div>
@@ -527,11 +527,17 @@
             <form id="trackerSearchForm" class="tracker-add-form">
               <label for="trackerJournalQuery">查找期刊</label>
               <div class="tracker-journal-input-row"><input id="trackerJournalQuery" type="search" placeholder="输入期刊名称或 ISSN" autocomplete="off"><button type="submit">查找</button></div>
-              <div class="tracker-add-category-field"><label for="trackerAddCategory">新期刊分类</label><select id="trackerAddCategory" aria-label="添加期刊时选择分类"><option value="" disabled selected>请选择或新建分类</option></select></div>
+              <div class="tracker-add-category-field"><label for="trackerAddCategory">新订阅分类</label><select id="trackerAddCategory" aria-label="添加期刊时选择分类"><option value="" disabled selected>请选择或新建分类</option></select></div>
               <p>通过期刊目录查找，找到后点击结果中的“追踪”。未找到时可尝试完整刊名或 ISSN；订阅后可在期刊卡片中设置官网 RSS / Atom。成功期刊每 24 小时检查一次，失败期刊会按退避间隔自动重试。</p>
             </form>
             <div id="trackerSearchResults" class="tracker-search-results" hidden></div>
-            <div class="tracker-subscription-title"><span>我的期刊</span><div class="tracker-subscription-heading-actions"><b id="trackerSubscriptionCount">0</b><button type="button" id="trackerCategoryManageToggle" aria-pressed="false">管理分类</button></div></div>
+            <form id="trackerKeywordForm" class="tracker-add-form tracker-keyword-form">
+              <label for="trackerKeywordQuery">关键词追踪</label>
+              <div class="tracker-journal-input-row"><input id="trackerKeywordQuery" type="text" maxlength="150" placeholder="例如 green innovation 或 绿色创新" autocomplete="off"><button id="trackerKeywordSubmit" type="submit">追踪关键词</button></div>
+              <p id="trackerKeywordAvailability" role="status" aria-live="polite">正在确认关键词追踪服务…</p>
+              <p>匹配标题与公开摘要，多个词用空格分隔，须全部匹配。使用上方所选分类；首次检索最近30天，每次最多40篇，每天08:00自动检查。数据源覆盖有限，并非全文检索。</p>
+            </form>
+            <div class="tracker-subscription-title"><span>我的订阅</span><div class="tracker-subscription-heading-actions"><b id="trackerSubscriptionCount">0</b><button type="button" id="trackerCategoryManageToggle" aria-pressed="false">管理分类</button></div></div>
             <div id="trackerSubscriptions" class="tracker-subscriptions"></div>
           </aside>
 
@@ -1615,16 +1621,16 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
 <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-<script src="github-release-files.js?v=20261128-01"></script>
-<script src="r2-attachments.js?v=20261128-01"></script>
-<script src="sync-network.js?v=20261128-01"></script>
-<script src="research-tools.js?v=20261128-01"></script>
-<script src="static-api.js?v=20261128-01"></script>
+<script src="github-release-files.js?v=20261129-01"></script>
+<script src="r2-attachments.js?v=20261129-01"></script>
+<script src="sync-network.js?v=20261129-01"></script>
+<script src="research-tools.js?v=20261129-01"></script>
+<script src="static-api.js?v=20261129-01"></script>
 <script src="reference-export.js?v=20260927-01"></script>
 <script src="submission-deadlines.js?v=20261007-12"></script>
-  <script src="attachment-bulk.js?v=20261128-01"></script>
-  <script src="knowledge-images.js?v=20261128-01"></script>
-  <script src="app.js?v=20261128-01"></script>
-  <script src="attachments.js?v=20261128-01"></script>
+  <script src="attachment-bulk.js?v=20261129-01"></script>
+  <script src="knowledge-images.js?v=20261129-01"></script>
+  <script src="app.js?v=20261129-01"></script>
+  <script src="attachments.js?v=20261129-01"></script>
 </body>
 </html>

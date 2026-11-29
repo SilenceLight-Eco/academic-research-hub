@@ -7680,3 +7680,5 @@ body:has(.read-task:not([hidden])) .pomo-timer { bottom: 152px; }
 .replication-github-file>div{flex:1;min-width:0}.replication-github-file a{color:var(--accent);font-weight:600;overflow-wrap:anywhere}
 .replication-github-manual{display:flex;align-items:end;gap:8px;margin-top:12px}.replication-github-manual label{flex:1}.replication-github-manual button{flex:none}
 @media(max-width:700px){.replication-github-source{grid-template-columns:minmax(0,1fr)}.replication-github-manual{align-items:stretch;flex-direction:column}}
+
+.tracker-keyword-form{padding-top:14px;margin-top:14px;border-top:1px solid var(--hairline)}

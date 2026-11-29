@@ -54,8 +54,8 @@ type CrossrefWork = Record<string, unknown>;
 type FeedItems = Array<Record<string, unknown>> & { feed_kind?: "rss" | "atom" };
 type SyncDetails = {
   status: "success" | "fallback" | "error";
-  discovery_source: "rss" | "atom" | "crossref" | null;
-  attempted_source: "rss_atom" | "crossref";
+  discovery_source: "rss" | "atom" | "crossref" | "semantic_scholar" | null;
+  attempted_source: "rss_atom" | "crossref" | "keyword";
   processed: number;
   added?: number;
   enriched?: number;
@@ -154,7 +154,7 @@ async function crossref(path: string, params: Record<string, string> = {}) {
   const target = new URL(`https://api.crossref.org/${path.replace(/^\//, "")}`);
   Object.entries(params).forEach(([key, value]) => target.searchParams.set(key, value));
   if (crossrefMailto) target.searchParams.set("mailto", crossrefMailto);
-  const response = await fetch(target, { headers: { "User-Agent": `AcademicResearchHub/1.0${crossrefMailto ? ` (mailto:${crossrefMailto})` : ""}` } });
+  const response = await fetch(target, { headers: { "User-Agent": `AcademicResearchHub/1.0${crossrefMailto ? ` (mailto:${crossrefMailto})` : ""}` }, signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error(`Crossref 返回 ${response.status}`);
   const payload = await response.json();
   return payload && payload.message ? payload.message : payload;
@@ -558,6 +558,7 @@ async function semanticScholarByDois(dois: string[]) {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(semanticScholarKey ? { "x-api-key": semanticScholarKey } : {}) },
     body: JSON.stringify({ ids: unique.map((doi) => `DOI:${doi}`) }),
+    signal: AbortSignal.timeout(15000),
   });
   if (!response.ok) return result;
   const papers = await response.json().catch(() => []);
@@ -592,7 +593,7 @@ async function openAlexWorksByDoi(dois: string[]) {
   target.searchParams.set("filter", `doi:${unique.map((doi) => `https://doi.org/${doi}`).join("|")}`);
   target.searchParams.set("select", "doi,title,abstract_inverted_index,authorships,publication_year,primary_location,biblio,cited_by_count");
   target.searchParams.set("per_page", "50");
-  const response = await fetch(target, { headers: { Accept: "application/json" } });
+  const response = await fetch(target, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
   if (!response.ok) return result;
   const payload = await response.json().catch(() => null);
   const works = payload && Array.isArray(payload.results) ? payload.results : [];
@@ -658,6 +659,75 @@ async function searchJournals(query: string) {
   // similar Chinese journal as an exact identification.
   if (/\p{Script=Han}/u.test(query) && !matches.some((item) => normalizeTitle(item.title) === normalizedQuery)) return [];
   return matches;
+}
+
+function isKeywordSubscription(subscription: Pick<Subscription, "issn">): boolean {
+  return /^KEYWORD-[a-f0-9]{20}$/.test(subscription.issn || "");
+}
+
+function keywordTerms(value: string): string[] {
+  return Array.from(new Set(value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(/\s+/).filter(Boolean)));
+}
+
+function validateKeywordQuery(value: unknown): string {
+  if (typeof value !== "string" || /[\x00-\x1f\x7f]/.test(value)) throw new Error("请输入有效的关键词");
+  const query = value.normalize("NFKC").trim().replace(/\s+/g, " ");
+  const terms = keywordTerms(query);
+  if (query.length < 2 || query.length > 150 || !terms.length || terms.length > 8 || terms.join("").length < 2) throw new Error("关键词须为2至150字，最多8个词，多个词用空格分隔");
+  return query;
+}
+
+function matchesKeywordQuery(query: string, title: unknown, abstract: unknown): boolean {
+  const words = ` ${keywordTerms(`${plainText(title)} ${plainText(abstract)}`).join(" ")} `;
+  return keywordTerms(query).every((term) => /[\u3400-\u9fff]/.test(term) ? words.includes(term) : words.includes(` ${term} `));
+}
+
+async function keywordSubscriptionId(query: string): Promise<string> {
+  return (await manualJournalId(keywordTerms(query).sort().join(" "))).replace(/^MANUAL-/, "KEYWORD-");
+}
+
+async function keywordJson(target: URL, headers: Record<string, string> = {}) {
+  const response = await fetch(target, { headers: { Accept: "application/json", ...headers }, signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error(`检索接口返回 ${response.status}`);
+  return await response.json();
+}
+
+async function discoverKeywordArticles(query: string, since: string, until: string): Promise<{ items: FeedItems; source: "semantic_scholar" | "crossref"; warning: string }> {
+  const match = (item: Record<string, unknown>) => {
+    const date = String(item.publication_date || "");
+    return /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= since && date <= until && matchesKeywordQuery(query, item.title, item.abstract);
+  };
+  let primaryFailure = "";
+  try {
+    const target = new URL("https://api.semanticscholar.org/graph/v1/paper/search/bulk");
+    target.searchParams.set("query", keywordTerms(query).map((term) => `"${term}"`).join(" + "));
+    target.searchParams.set("sort", "publicationDate:desc");
+    target.searchParams.set("publicationDateOrYear", `${since}:${until}`);
+    target.searchParams.set("fields", "title,authors,abstract,publicationDate,venue,externalIds,journal,url");
+    const payload = await keywordJson(target, semanticScholarKey ? { "x-api-key": semanticScholarKey } : {});
+    if (!Array.isArray(payload.data)) throw new Error("检索结果格式无效");
+    const items = payload.data.map((paper: Record<string, any>) => {
+      const doi = normalizeDoi(paper.externalIds?.DOI);
+      return { title: plainText(paper.title), authors: authorNames(paper.authors), abstract: plainText(paper.abstract), doi,
+        publication_date: String(paper.publicationDate || "").slice(0, 10), journal_title: plainText(paper.journal?.name || paper.venue),
+        link: doi ? `https://doi.org/${doi}` : plainText(paper.url), keywords: [] };
+    }).filter(match).sort((a: any, b: any) => b.publication_date.localeCompare(a.publication_date));
+    return { items: items.slice(0, 40), source: "semantic_scholar", warning: items.length > 40 || payload.token ? "本次仅保留最近40篇匹配文章；较宽泛的关键词建议拆分或缩小范围。" : "" };
+  } catch (error) { primaryFailure = error instanceof Error ? error.message : "读取失败"; }
+  try {
+    const target = new URL("https://api.crossref.org/works");
+    target.searchParams.set("query.bibliographic", keywordTerms(query).join(" "));
+    target.searchParams.set("filter", `from-pub-date:${since},until-pub-date:${until}`);
+    target.searchParams.set("sort", "published"); target.searchParams.set("order", "desc"); target.searchParams.set("rows", "100");
+    if (crossrefMailto) target.searchParams.set("mailto", crossrefMailto);
+    const payload = await keywordJson(target);
+    if (!Array.isArray(payload.message?.items)) throw new Error("Crossref 返回的检索结果格式无效");
+    const items = payload.message.items.filter((work: CrossrefWork) => ["journal-article", "posted-content", "proceedings-article"].includes(String(work.type))).map((work: CrossrefWork) => ({
+      title: plainText(Array.isArray(work.title) ? work.title[0] : work.title), authors: authorNames(work.author), abstract: plainText(work.abstract), doi: normalizeDoi(work.DOI),
+      publication_date: publicationDate(work), journal_title: plainText(Array.isArray(work["container-title"]) ? work["container-title"][0] : ""), link: plainText(work.URL), keywords: [],
+    })).filter(match).sort((a: any, b: any) => b.publication_date.localeCompare(a.publication_date));
+    return { items: items.slice(0, 40), source: "crossref", warning: `Semantic Scholar 关键词检索暂不可用（${primaryFailure}），已使用 Crossref 后备。` + (items.length > 40 ? "本次仅保留最近40篇。" : "") };
+  } catch (error) { throw new Error(`关键词检索失败：Semantic Scholar（${primaryFailure}）；Crossref（${error instanceof Error ? error.message : "读取失败"}）`); }
 }
 
 async function listSubscriptions(userId?: string): Promise<Subscription[]> {
@@ -759,7 +829,7 @@ async function listForUser(userId: string) {
   ]);
   const articles = await listArticlesForUser(userId, articleCount);
   const articleRows = Array.isArray(articles) ? articles : [];
-  return { subscriptions, articles: articleRows, articleCount: articleCount === null ? articleRows.length : articleCount, refreshLogs: Array.isArray(logs) ? logs : [] };
+  return { subscriptions, articles: articleRows, articleCount: articleCount === null ? articleRows.length : articleCount, refreshLogs: Array.isArray(logs) ? logs : [], keywordTrackingVersion: 1 };
 }
 
 async function refreshSubscription(subscription: Subscription) {
@@ -771,12 +841,18 @@ async function refreshSubscription(subscription: Subscription) {
   let fallbackNotice = "";
   let discoverySource: SyncDetails["discovery_source"] = null;
   let crossrefAttempted = false;
-  const attemptedSource = subscription.feed_url ? "rss_atom" : "crossref";
+  const keyword = isKeywordSubscription(subscription);
+  const attemptedSource = keyword ? "keyword" : subscription.feed_url ? "rss_atom" : "crossref";
   try {
     let feedItems: FeedItems = [];
     let crossrefDiscovery: CrossrefWork[] = [];
     let feedRead = false;
-    if (subscription.feed_url) {
+    if (keyword) {
+      const keywordSince = new Date(startedAt.getTime() - (subscription.last_checked_at ? 90 : 30) * 86400_000).toISOString().slice(0, 10);
+      const result = await discoverKeywordArticles(validateKeywordQuery(subscription.journal_title), keywordSince > since ? keywordSince : since, startedAt.toISOString().slice(0, 10));
+      feedItems = result.items; feedRead = true; discoverySource = result.source; fallbackNotice = result.warning;
+    }
+    if (!keyword && subscription.feed_url) {
       try {
         feedItems = await fetchFeed(subscription.feed_url);
         feedRead = true;
@@ -837,7 +913,7 @@ async function refreshSubscription(subscription: Subscription) {
       // Fetch a small, bounded set of article pages so we can enrich abstracts
       // and retrieve publisher-declared author keywords (when exposed).
       return /^https:\/\//i.test(String(item.link || ""));
-    }).slice(0, 12);
+    }).slice(0, keyword ? 4 : 12);
     for (let offset = 0; offset < pageCandidates.length; offset += 4) {
       const batch = pageCandidates.slice(offset, offset + 4);
       const metadata = await Promise.all(batch.map((item) => fetchArticlePageMetadata(item.link).catch(() => ({ abstract: "", keywords: [] }))));
@@ -867,8 +943,9 @@ async function refreshSubscription(subscription: Subscription) {
       const title = plainText(item.title || (semantic && semantic.title) || (fallback && (Array.isArray(fallback.title) ? fallback.title[0] : fallback.title))) || "未命名文章";
       const url = plainText(item.link || (fallback && fallback.URL)) || (doi ? `https://doi.org/${doi}` : "");
       const sources = [];
-      const discoveryLabel = discoverySource === "crossref" ? "Crossref" : discoverySource === "atom" ? "期刊官网 Atom" : "期刊官网 RSS";
+      const discoveryLabel = discoverySource === "semantic_scholar" ? "Semantic Scholar" : discoverySource === "crossref" ? "Crossref" : discoverySource === "atom" ? "期刊官网 Atom" : "期刊官网 RSS";
       sources.push(discoveryLabel);
+      if (keyword && item.journal_title) sources.push(`来源期刊：${plainText(item.journal_title).slice(0, 300)}`);
       if (semantic) sources.push("Semantic Scholar");
       if (openAlex) sources.push("OpenAlex");
       if (fallback) sources.push("Crossref");
@@ -900,7 +977,7 @@ async function refreshSubscription(subscription: Subscription) {
       throw new Error("数据库未返回有效的更新统计，请重试。");
     }
     const details: SyncDetails = {
-      status: fallbackNotice ? "fallback" : "success",
+      status: fallbackNotice && (!keyword || discoverySource === "crossref") ? "fallback" : "success",
       discovery_source: discoverySource,
       attempted_source: attemptedSource,
       processed: rows.length,
@@ -1158,6 +1235,22 @@ Deno.serve(async (request: Request) => {
       if (query.length < 2) return json(request, { ok: false, error: "请输入期刊名称或 ISSN" }, 400);
       return json(request, { ok: true, journals: await searchJournals(query) });
     }
+    if (action === "add-keyword") {
+      let query: string;
+      try { query = validateKeywordQuery(body.query); } catch (error) { return json(request, { ok: false, error: error instanceof Error ? error.message : "关键词无效" }, 400); }
+      const issn = await keywordSubscriptionId(query);
+      const subscriptions = await listSubscriptions(userId);
+      const existing = subscriptions.find((item) => item.issn === issn);
+      if (!existing && subscriptions.filter(isKeywordSubscription).length >= 20) return json(request, { ok: false, error: "每个账号最多追踪20组关键词" }, 400);
+      if (existing) return json(request, { ok: true, existing: true, ...(await listForUser(userId)), keywordTrackingVersion: 1 });
+      const category = typeof body.category === "string" ? body.category.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 60) : "";
+      if (["__default__", "__new_category__", "未分类"].includes(category)) return json(request, { ok: false, error: "请选择有效分类" }, 400);
+      const rows = await rest("journal_subscriptions?on_conflict=user_id,issn", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify({ user_id: userId, issn, journal_title: query, publisher: "关键词追踪", feed_url: "", enabled: true, category }) });
+      const subscription = Array.isArray(rows) ? rows[0] as Subscription | undefined : undefined;
+      const result = subscription ? await refreshSubscription(subscription) : null;
+      if (subscription && result) await recordRefreshLogs([subscription], [result], "added");
+      return json(request, { ok: true, ...(await listForUser(userId)), warning: result?.error || result?.warning, keywordTrackingVersion: 1 });
+    }
     if (action === "add") {
       const query = String(body.query || body.issn || "").trim();
       if (query.length < 2) return json(request, { ok: false, error: "请输入期刊全名或 ISSN" }, 400);
@@ -1241,6 +1334,7 @@ Deno.serve(async (request: Request) => {
       const rows = await rest(`journal_subscriptions?id=eq.${encodeURIComponent(id)}&user_id=eq.${encodeURIComponent(userId)}&select=*`);
       const subscription = Array.isArray(rows) ? rows[0] as Subscription | undefined : undefined;
       if (!subscription) return json(request, { ok: false, error: "找不到该期刊订阅" }, 404);
+      if (isKeywordSubscription(subscription)) return json(request, { ok: false, error: "关键词订阅不使用期刊 RSS，请使用重新检查更新" }, 400);
       await rest(`journal_subscriptions?id=eq.${encodeURIComponent(id)}&user_id=eq.${encodeURIComponent(userId)}`, {
         method: "PATCH",
         headers: { Prefer: "return=minimal" },

@@ -6434,6 +6434,7 @@
       articles: articles,
       articleCount: Number.isFinite(result && result.articleCount) ? Math.max(0, result.articleCount) : articles.length,
       refreshLogs: Array.isArray(result && result.refreshLogs) ? result.refreshLogs : [],
+      keywordTrackingVersion: Number(result && result.keywordTrackingVersion) || 0,
     };
     state.journalTrackerLoaded = true;
     state.journalTrackerLoadedAt = Date.now();
@@ -6507,12 +6508,19 @@
     return result;
   }
 
+  function trackerIsKeyword(subscription) { return /^KEYWORD-[a-f0-9]{20}$/.test(String(subscription && subscription.issn || '')); }
+  function trackerArticleJournal(article, subscription) {
+    if (!trackerIsKeyword(subscription)) return subscription;
+    var source = (article.metadata_sources || []).find(function (value) { return String(value).indexOf('来源期刊：') === 0; });
+    return Object.assign({}, subscription, { journal_title: source ? String(source).slice(5) : '', publisher: '' });
+  }
+
   function trackerRefreshIsBusy() {
     return Boolean(state.journalTrackerRefreshingAll || state.journalTrackerRefreshingCategory || state.journalTrackerRetryingFailed || state.journalTrackerRefreshingId);
   }
 
   function trackerSourceLabel(source) {
-    return { rss: '官网 RSS', atom: '官网 Atom', rss_atom: '官网 RSS / Atom', crossref: 'Crossref' }[source] || '尚未记录';
+    return { rss: '官网 RSS', atom: '官网 Atom', rss_atom: '官网 RSS / Atom', crossref: 'Crossref', semantic_scholar: 'Semantic Scholar', keyword: '关键词检索' }[source] || '尚未记录';
   }
 
   function trackerCountSummary(details, legacyCount) {
@@ -6591,6 +6599,7 @@
       .map(function (entry) { return { label: entry[1], value: String(rank[entry[0]]).slice(0, 80) }; });
   }
   function trackerEasyScholarRankMarkup(subscription) {
+    if (trackerIsKeyword(subscription)) return '';
     if (!subscription || !subscription.id) return '';
     var saved = trackerEasyScholarRank(subscription);
     var labels = saved ? trackerEasyScholarLabels(saved.rank) : [];
@@ -6654,6 +6663,7 @@
   function autoQueryTrackerJournalRanks(subscriptions) {
     if (!trackerEasyScholarSettings().secretKey) return;
     (subscriptions || []).forEach(function (subscription) {
+      if (trackerIsKeyword(subscription)) return;
       var id = String(subscription.id);
       if (!id || trackerEasyScholarRank(subscription) || trackerEasyScholarAutoAttempted[id]) return;
       trackerEasyScholarAutoAttempted[id] = true;
@@ -6819,6 +6829,7 @@
     var article = (state.journalTracker.articles || []).filter(function (item) { return String(item.id) === String(trackerArticleDetailId); })[0];
     if (!article) { trackerArticleDetailId = ''; detail.hidden = true; $('#trackerHero').hidden = false; $('#trackerStats').hidden = false; $('#trackerLayout').hidden = false; return; }
     var journal = trackerSubscriptionMap()[String(article.subscription_id)] || {};
+    if (/^KEYWORD-/.test(journal.issn || '')) journal = trackerArticleJournal(article, journal);
     var title = article.title || '未命名文章';
     var titleTranslation = trackerTitleNeedsTranslation(title) ? '<p class="tracker-title-translation" title="翻译请求会发送论文标题至 MyMemory；译文缓存在本机" data-tracker-title-translation="' + escapeHtml(article.id) + '" aria-live="polite">正在自动翻译…</p>' : '';
     var authors = Array.isArray(article.authors) && article.authors.length ? article.authors.join('；') : '作者信息暂缺';
@@ -6947,6 +6958,7 @@
   }
 
   function renderJournalTracker() {
+    renderTrackerKeywordAvailability();
     if (!$('#trackerArticles')) return;
     var subscriptions = state.journalTracker.subscriptions || [];
     autoQueryTrackerJournalRanks(subscriptions);
@@ -6967,7 +6979,7 @@
       var recentFailures = failingSubscriptions.slice(0, 4).map(function (item) {
         return '<li><b>' + escapeHtml(item.journal_title || item.issn) + '</b><span title="' + escapeHtml(item.last_error || '') + '">' + escapeHtml(item.last_error || '抓取失败') + '</span></li>';
       }).join('');
-      var sourceLabels = { scheduled: '后台定时', automatic: '自动检查', manual: '手动检查', category: '分类检查', retry: '失败重试', added: '添加期刊', feed: '修改来源' };
+      var sourceLabels = { scheduled: '后台定时', automatic: '自动检查', manual: '手动检查', category: '分类检查', retry: '失败重试', added: '添加订阅', feed: '修改来源' };
       var logRows = refreshLogs.slice(0, 8).map(function (log) {
         var journal = subscriptionById[String(log.subscription_id)] || {};
         var logTitle = journal.journal_title || journal.issn || '已移除的期刊';
@@ -7043,10 +7055,10 @@
       return '<div class="tracker-subscription' + (sync.status === 'error' ? ' is-error' : sync.status === 'fallback' ? ' is-warning' : '') + (isSelected ? ' is-selected' : '') + (isBulkSelected ? ' is-bulk-selected' : '') + '">' +
         (state.trackerCategoryManageMode ? '<label class="tracker-bulk-select"><input type="checkbox" data-tracker-bulk-select="' + escapeHtml(item.id) + '"' + (isBulkSelected ? ' checked' : '') + '><span class="sr-only">选择 ' + escapeHtml(item.journal_title || item.issn) + '</span></label>' : '') +
         '<button type="button" class="tracker-subscription-main" data-tracker-select-journal="' + escapeHtml(item.id) + '" aria-pressed="' + isSelected + '" aria-label="查看期刊：' + escapeHtml(item.journal_title || item.issn) + '" title="' + escapeHtml(item.journal_title || item.issn) + '">' +
-        '<b title="' + escapeHtml(item.journal_title || item.issn) + '">' + escapeHtml(item.journal_title || item.issn) + '</b><span>' + escapeHtml(item.issn === 'NBER-WP' ? '工作论文系列' : String(item.issn || '').indexOf('MANUAL-') === 0 ? (item.publisher === '按刊名检索' ? '按刊名检索' : '手动 RSS') : (item.issn || '')) + '</span></button>' +
+        '<b title="' + escapeHtml(item.journal_title || item.issn) + '">' + (trackerIsKeyword(item) ? '关键词：' : '') + escapeHtml(item.journal_title || item.issn) + '</b><span>' + escapeHtml(trackerIsKeyword(item) ? '关键词追踪 · 标题/摘要匹配' : item.issn === 'NBER-WP' ? '工作论文系列' : String(item.issn || '').indexOf('MANUAL-') === 0 ? (item.publisher === '按刊名检索' ? '按刊名检索' : '手动 RSS') : (item.issn || '')) + '</span></button>' +
         '<select class="tracker-subscription-category" data-tracker-category="' + escapeHtml(item.id) + '" aria-label="设置 ' + escapeHtml(item.journal_title || item.issn) + ' 的分类">' + itemCategoryOptions + '</select>' +
         renderTrackerSyncDetails(item, trackerRefreshBusy) +
-        '<div class="tracker-feed-config"><input type="url" data-tracker-feed-input="' + escapeHtml(item.id) + '" value="' + escapeHtml(item.feed_url || '') + '" placeholder="官网 RSS / Atom 地址" aria-label="' + escapeHtml(item.journal_title || item.issn) + ' RSS 地址"><button type="button" data-tracker-feed-save="' + escapeHtml(item.id) + '">保存 RSS</button></div>' +
+        (trackerIsKeyword(item) ? '' : '<div class="tracker-feed-config"><input type="url" data-tracker-feed-input="' + escapeHtml(item.id) + '" value="' + escapeHtml(item.feed_url || '') + '" placeholder="官网 RSS / Atom 地址" aria-label="' + escapeHtml(item.journal_title || item.issn) + ' RSS 地址"><button type="button" data-tracker-feed-save="' + escapeHtml(item.id) + '">保存 RSS</button></div>') +
         '<button type="button" data-tracker-remove="' + escapeHtml(item.id) + '" title="停止追踪" aria-label="停止追踪 ' + escapeHtml(item.journal_title || item.issn) + '">×</button></div>';
     }
     $('#trackerSubscriptions').innerHTML = '<div class="tracker-category-toolbar">' + (state.trackerCategoryManageMode ? '勾选期刊后可批量移动；使用 ↑↓ 排序，或重命名、删除分类。' : '拖动分类左侧把手排序；可按分类整理和折叠期刊。') + '</div>' + bulkTools + (journalCategories.length ? journalCategories.map(function (category) {
@@ -7063,7 +7075,7 @@
 
     var select = $('#trackerJournalFilter');
     var selected = state.journalTrackerFilter;
-    select.innerHTML = '<option value="all">全部期刊</option>' + subscriptions.map(function (item) { return '<option value="' + escapeHtml(item.id) + '">' + escapeHtml(item.journal_title || item.issn) + '</option>'; }).join('');
+    select.innerHTML = '<option value="all">全部订阅</option>' + subscriptions.map(function (item) { return '<option value="' + escapeHtml(item.id) + '">' + (trackerIsKeyword(item) ? '关键词：' : '') + escapeHtml(item.journal_title || item.issn) + '</option>'; }).join('');
     if (selected !== 'all' && subscriptions.some(function (item) { return String(item.id) === String(selected); })) select.value = selected;
     else { state.journalTrackerFilter = 'all'; select.value = 'all'; }
 
@@ -7113,6 +7125,7 @@
     var emptyIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h5"/><circle cx="17" cy="17" r="4"/><path d="M20 20l2 2"/></svg>';
     function renderArticleCard(article) {
       var journal = subscriptionById[String(article.subscription_id)] || {};
+      if (/^KEYWORD-/.test(journal.issn || '')) journal = trackerArticleJournal(article, journal);
       var authors = Array.isArray(article.authors) && article.authors.length ? article.authors.join('；') : '作者信息暂缺';
       var keywords = Array.isArray(article.keywords) ? article.keywords : [];
       var title = article.title || '未命名文章';
@@ -7169,6 +7182,40 @@
   }
 
   var trackerJournalSearchRequestId = 0;
+  var trackerKeywordPendingOwner = '';
+  function renderTrackerKeywordAvailability() {
+    var button = $('#trackerKeywordSubmit'), hint = $('#trackerKeywordAvailability');
+    if (!button || !hint) return;
+    var ready = state.journalTracker.keywordTrackingVersion === 1, pending = account && trackerKeywordPendingOwner === account.id;
+    button.disabled = !account || !ready || Boolean(pending);
+    button.textContent = pending ? '正在添加…' : ready ? '追踪关键词' : '后端待部署';
+    hint.hidden = Boolean(account && ready);
+    hint.textContent = !account ? '登录后可使用关键词追踪。' : '关键词追踪后端待部署，现有期刊追踪仍可使用。';
+  }
+  async function addTrackerKeyword(event) {
+    event.preventDefault();
+    var owner = account && account.id, query = $('#trackerKeywordQuery').value.trim(), button = $('#trackerKeywordSubmit');
+    if (!owner) { toast('请先登录后添加关键词追踪'); return; }
+    if (state.journalTracker.keywordTrackingVersion !== 1) { setTrackerStatus('关键词追踪后端待部署，暂时不能添加。', true); return; }
+    if (trackerKeywordPendingOwner === owner || trackerRefreshIsBusy()) return;
+    if (query.length < 2 || query.length > 150) { setTrackerStatus('请输入2至150字的关键词或短语', true); return; }
+    var category = state.trackerAddCategory || '关键词追踪';
+    trackerKeywordPendingOwner = owner; button.disabled = true; button.textContent = '正在添加…';
+    setTrackerStatus('正在保存关键词并检索最新文献…', false);
+    try {
+      var result = await journalTrackerRequest({ action: 'add-keyword', query: query, category: category });
+      if (!account || account.id !== owner) return;
+      if (!result || result.keywordTrackingVersion !== 1) throw new Error('关键词追踪后端尚未更新，请先部署新版 journal-tracker 函数');
+      state.trackerArticlePages = { unread: 1, read: 1 };
+      applyJournalTrackerData(result);
+      if ($('#trackerKeywordQuery').value.trim() === query) $('#trackerKeywordQuery').value = '';
+      setTrackerStatus(result.warning || (result.existing ? '该关键词已在追踪列表中' : '关键词已保存，将与期刊一起每天08:00检查更新'), Boolean(result.warning));
+      toast(result.existing ? '该关键词已追踪' : '已添加关键词追踪');
+    } catch (error) { if (account && account.id === owner) setTrackerStatus(error.message || '关键词添加失败，请重试', true); }
+    finally {
+      if (trackerKeywordPendingOwner === owner) { trackerKeywordPendingOwner = ''; renderTrackerKeywordAvailability(); }
+    }
+  }
   function hideTrackerJournalSearchResults(clearQuery) {
     trackerJournalSearchRequestId += 1;
     trackerJournalSearchCandidates = [];
@@ -7207,6 +7254,7 @@
     }).filter(Boolean);
     var title = normalizeTrackerJournalTitle(journal && (journal.title || journal.journal_title));
     return (state.journalTracker.subscriptions || []).find(function (subscription) {
+      if (/^KEYWORD-/.test(subscription.issn || '')) return false;
       var trackedIssns = String(subscription.issn || '').split(/[;,，；/\s]+/).map(function (value) {
         return value.replace(/[^0-9x]/gi, '').toUpperCase();
       }).filter(Boolean);
@@ -7583,6 +7631,7 @@
     if (requested.some(function (article) { return !article; })) { toast('部分文章已变化，请重新选择'); return Promise.resolve(false); }
     var items = requested.map(function (article) {
       var journal = subscriptions[String(article.subscription_id)] || {};
+      if (/^KEYWORD-/.test(journal.issn || '')) journal = trackerArticleJournal(article, journal);
       return { trackerArticleId: String(article.id), title: article.title || '', authors: (article.authors || []).join('；'),
         year: String(article.publication_date || '').slice(0, 4), source: journal.journal_title || '', doi: article.doi || '', url: article.url || '',
         abstract: article.abstract || '', abstractSource: article.abstract_source || '', keywords: (article.keywords || []).join('，'), keywordsSource: article.keyword_source || '' };
@@ -7644,6 +7693,7 @@
   }
   function createTrackedZoteroItem(article) {
     var journal = trackerSubscriptionMap()[String(article.subscription_id)] || {};
+    if (/^KEYWORD-/.test(journal.issn || '')) journal = trackerArticleJournal(article, journal);
     return {
       itemType: 'journalArticle', title: article.title || '未命名文章', creators: trackerZoteroCreators(article),
       publicationTitle: journal.journal_title || '', date: article.publication_date || '', DOI: article.doi || '',
@@ -7845,6 +7895,7 @@
     });
 
     $('#trackerSearchForm').addEventListener('submit', searchTrackerJournals);
+    $('#trackerKeywordForm').addEventListener('submit', addTrackerKeyword);
     $('#trackerJournalQuery').addEventListener('input', function () { hideTrackerJournalSearchResults(false); });
     $('#trackerRefresh').addEventListener('click', refreshJournalTracker);
     $('#trackerRefreshCategory').addEventListener('click', refreshTrackerCategory);
