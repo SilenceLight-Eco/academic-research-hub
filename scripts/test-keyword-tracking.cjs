@@ -112,6 +112,9 @@ function uiHarness() {
 }
 test('frontend capability gating prevents an old backend from falsely accepting keywords', async () => {
   const h = uiHarness(); h.c.state.journalTracker.keywordTrackingVersion = 0;
+  h.c.account = null; h.c.renderTrackerKeywordAvailability();
+  assert.equal(h.nodes['#trackerKeywordSubmit'].textContent, '登录后追踪');
+  h.c.account = { id: 'user' };
   h.c.renderTrackerKeywordAvailability(); assert.equal(h.nodes['#trackerKeywordSubmit'].disabled, true);
   await h.c.addTrackerKeyword({ preventDefault() {} }); assert.equal(h.payloads.length, 0);
   h.c.state.journalTracker.keywordTrackingVersion = 1; h.c.renderTrackerKeywordAvailability();

@@ -7188,7 +7188,7 @@
     if (!button || !hint) return;
     var ready = state.journalTracker.keywordTrackingVersion === 1, pending = account && trackerKeywordPendingOwner === account.id;
     button.disabled = !account || !ready || Boolean(pending);
-    button.textContent = pending ? '正在添加…' : ready ? '追踪关键词' : '后端待部署';
+    button.textContent = !account ? '登录后追踪' : pending ? '正在添加…' : ready ? '追踪关键词' : '后端待部署';
     hint.hidden = Boolean(account && ready);
     hint.textContent = !account ? '登录后可使用关键词追踪。' : '关键词追踪后端待部署，现有期刊追踪仍可使用。';
   }
