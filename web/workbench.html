@@ -9,6 +9,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#174e4a">
   <link rel="stylesheet" href="style.css?v=20261215-01">
+  <link rel="stylesheet" href="mobile-layout.css?v=20261215-02">
   <style>.sidebar-nav .retired-content{display:none!important}</style>
 </head>
 <body>
@@ -183,15 +184,21 @@
 
     <!-- 顶部状态栏 -->
     <header class="topbar">
+      <button type="button" id="mobileModules" class="mobile-action" aria-controls="mobileSheet" aria-haspopup="dialog" aria-expanded="false">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg>模块
+      </button>
       <div class="topbar-left">
         <h1 class="panel-title" id="panelTitle">概览</h1>
         <span class="topbar-date" id="panelDate"></span>
       </div>
+      <button type="button" id="mobileSettings" class="mobile-action" aria-controls="mobileSheet" aria-haspopup="dialog" aria-expanded="false">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a8 6 0 0 1 16 0v1"/></svg>我的
+      </button>
       <div class="topbar-right">
         <span class="global-save-state" id="globalSaveState" data-state="idle" role="status" aria-live="polite"><i></i><span>本机模式 · 登录后可跨设备同步</span><small id="syncSaveDetails"></small></span>
         <button type="button" id="syncRetry" class="sync-retry" hidden>立即重试</button>
         <button class="backup-open-button" id="backupOpen" type="button">数据备份</button>
-        <button class="topbar-search" id="cmdkOpen" title="打开命令面板">
+        <button class="topbar-search" id="cmdkOpen" title="打开命令面板" aria-label="搜索与跳转">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <span>搜索 · 跳转</span>
           <kbd>⌘K</kbd>
@@ -328,7 +335,7 @@
       <!-- Research Hub paper pipeline -->
       <section class="panel" id="panel-research-hub">
         <div class="research-hub-frame-wrap">
-          <iframe class="research-hub-frame" src="paper-pipeline-v2.html?v=20261112-01" title="Research Hub paper pipeline" loading="lazy"></iframe>
+          <iframe class="research-hub-frame" src="paper-pipeline-v2.html?v=20261215-02" title="Research Hub paper pipeline" loading="lazy"></iframe>
         </div>
       </section>
 
@@ -1618,6 +1625,15 @@
   </section>
 </div>
 
+<dialog id="mobileSheet" aria-labelledby="mobileSheetTitle">
+  <div class="mobile-sheet-body">
+    <div class="mobile-sheet-head">
+      <h2 id="mobileSheetTitle">全部模块</h2>
+      <button type="button" class="mobile-close" aria-label="关闭">×</button>
+    </div>
+  </div>
+</dialog>
+<script src="mobile-layout.js?v=20261215-02"></script>
 <script src="android-client.js?v=20261215-01"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">

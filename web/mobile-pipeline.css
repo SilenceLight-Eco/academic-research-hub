@@ -1,0 +1,105 @@
+.mobile-tab { display: none; }
+@media (max-width: 900px) {
+  body:not([class*="theme-"]) {
+    --bg: #f3f6f5;
+    --text: #192f2c;
+    --muted: #617471;
+    --accent: #17665c;
+    --accent-soft: #e6f3ef;
+    --card-border: #dfe9e5;
+    --line: #dce7e3;
+    --progress-bg: #e5edea;
+  }
+  .app-shell { display: block; }
+  .sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    width: 100%;
+    padding: 0 10px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+  }
+  .brand, .sidebar-footer, .nav-item > span:not(.mobile-tab),
+  .topbar > div:first-child, .status-item, .clock-line { display: none; }
+  .nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
+  .nav .nav-item {
+    justify-content: center;
+    height: 46px;
+    white-space: nowrap;
+    border-radius: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0;
+    gap: 0;
+    padding: 0;
+  }
+  .nav .nav-item.active { font-weight: 700; color: var(--accent); box-shadow: inset 0 -3px var(--accent); }
+  .mobile-tab { display: inline; font-size: 15px; }
+  .main { padding: 0 12px 28px; overflow-wrap: anywhere; }
+  .topbar { display: block; margin: 0; }
+  .topbar-right {
+    flex-direction: row;
+    min-width: 0;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 0;
+  }
+  .pipeline-save-controls {
+    flex: 1;
+    max-width: none;
+    min-width: 0;
+    gap: 6px;
+  }
+  .pipeline-save-status { flex: 1; min-width: 78px; text-align: right; line-height: 1.4; }
+  .theme-menu { left: 0; right: auto; }
+  .theme-btn, .btn, .select, .search { min-height: 38px; font-size: 13px; }
+  .stats-grid { grid-template-columns: repeat(2,minmax(0,1fr)); margin-bottom: 12px; gap: 8px; }
+  .stat-card { padding: 12px; border-radius: 12px; }
+  .stat-number { font-size: 25px; color: var(--accent); margin: 4px 0 0; }
+  .stat-label { font-size: 14px; }
+  .stat-foot { display: none; }
+  .dashboard-grid, .cards-grid, .detail-grid, .reference-layout {
+    grid-template-columns: minmax(0,1fr);
+    gap: 12px;
+  }
+  .panel, .paper-card, .reference-column { padding: 15px; border-radius: 14px; min-width: 0; }
+  .section-head { margin: 20px 0 10px; }
+  .panel > .section-head:first-child { margin-top: 0; }
+  .section-head h2 { font-size: 17px; }
+  .section-head p { font-size: 12px; line-height: 1.5; }
+  .progress-row { gap: 10px; line-height: 1.6; font-size: 14px; }
+  .progress-row b, .section-head b { flex: none; color: var(--accent); }
+  .timeline-item { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .dashboard-grid .timeline-item { padding: 0 0 10px 12px; border-left: 2px solid var(--line); }
+  .timeline-content { border: 0; padding: 0; font-size: 14px; line-height: 1.5; }
+  .paper-card { gap: 12px; }
+  .card-top { flex-direction: column; gap: 8px; }
+  .card-top > div:first-child { flex: auto; width: 100%; }
+  .card-top > div:last-child { width: 100%; flex-wrap: wrap; justify-content: space-between; }
+  .card-top .stage-tool, .priority-select, .submission-status-select { height: 34px; font-size: 13px; }
+  .card-top .stage-tool { width: 34px; }
+  .paper-id { font-size: 10px; }
+  .paper-title, .editable-title { font-size: 17px; line-height: 1.5; }
+  .card-line { align-items: baseline; gap: 10px; line-height: 1.5; font-size: 14px; }
+  .card-line > .muted { flex: none; }
+  .card-line strong, .chip-list, .kw-list, .revision-body, .stage-tree, .stage-node, .stage-row { min-width: 0; }
+  .file-path-row, .card-actions, .citation-actions, .reference-copy-row { flex-wrap: wrap; }
+  .file-path-row .path-text { flex-basis: 40%; }
+  .toolbar { gap: 8px; margin-bottom: 12px; }
+  .toolbar .search { flex: 1 0 100%; }
+  .toolbar .select { flex: 1 1 130px; }
+  .toolbar > *, .email-input, .btn, .chip, .tag, input, select, textarea { max-width: 100%; min-width: 0; }
+  .stage-children { margin-left: 5px; padding-left: 6px; }
+  .stage-row { gap: 5px; padding: 8px 4px; }
+  .stage-name { white-space: normal; }
+  .stage-tools { flex-wrap: wrap; max-width: 46%; }
+  .revision-preflight ul { padding-left: 18px; }
+}
+@media (max-width: 900px) {
+  .paper-card, .revision-item { scroll-margin-top: 56px; }
+  .dashboard-grid .panel > .progress-track + div:empty { display: none; }
+  .nav-item { -webkit-tap-highlight-color: transparent; }
+  .nav .nav-item:active { background: var(--accent-soft); }
+}

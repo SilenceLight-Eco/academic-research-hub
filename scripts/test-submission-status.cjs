@@ -165,10 +165,11 @@ test('legacy status values remain selected without silently rewriting them', () 
 
 test('new cache version reaches both outer pages and embedded paper pipeline', () => {
   const repo = path.join(__dirname, '..');
-  for (const file of ['index.html', 'web/index.html', 'web/workbench.html']) {
-    assert.match(fs.readFileSync(path.join(repo, file), 'utf8'), /20261029-02/);
-  }
-  assert.match(fs.readFileSync(path.join(repo, 'web/workbench.html'), 'utf8'), /paper-pipeline-v2\.html\?v=20261029-02/);
+  const read = file => fs.readFileSync(path.join(repo, file), 'utf8');
+  const version = read('index.html').match(/workbench\.html\?v=(\d{8}-\d+)/)[1];
+  assert.ok(version >= '20261029-02');
+  assert.ok(read('web/index.html').includes('workbench.html?v=' + version));
+  assert.ok(read('web/workbench.html').includes('paper-pipeline-v2.html?v=' + version));
 });
 
 test('submission count derives from history, ignores legacy manual numbers and updates on add/delete', () => {
