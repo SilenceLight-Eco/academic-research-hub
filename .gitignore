@@ -49,6 +49,14 @@ pdf_worker/test_output_cloud/
 .DS_Store
 *.swp
 *.swo
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.keystore
+*.p12
+*.apk
+*.aab
 .vscode/
 .idea/
 data_snapshots/

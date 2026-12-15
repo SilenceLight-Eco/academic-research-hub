@@ -4,6 +4,8 @@
 
 **在线使用：**[打开浏览器版](https://silencelight-eco.github.io/academic-research-hub/)（如果暂时无法访问，请查看仓库 **Settings → Pages** 中显示的实际地址。）
 
+**安卓 App：**[下载安装包](https://github.com/SilenceLight-Eco/academic-research-hub/releases/tag/android-v1.0.0)，使用同一邮箱账号同步数据。支持 Android 8.0 及以上，文件上传与导出使用系统选择器；使用方式和限制见 [安卓 App 说明](docs/android-app.md)。
+
 ## 开始使用
 
 1. 打开浏览器版，点击右上角“登录同步”。
