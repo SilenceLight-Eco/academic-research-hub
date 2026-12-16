@@ -493,9 +493,9 @@ async function fetchArticlePageMetadata(value: unknown): Promise<{ abstract: str
   return { abstract: "", keywords: [] };
 }
 
-async function fetchFeed(feedUrl: string): Promise<FeedItems> {
+async function fetchFeed(feedUrl: string, timeoutMs = 20_000): Promise<FeedItems> {
   const url = publicHttpsUrl(feedUrl);
-  const signal = AbortSignal.timeout(20_000);
+  const signal = AbortSignal.timeout(timeoutMs);
   const response = await fetch(url, { headers: { Accept: "application/atom+xml, application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.5", "User-Agent": "AcademicResearchHub/1.0 (journal RSS reader)" }, redirect: "manual", signal });
   if (response.status >= 300 && response.status < 400) {
     const location = response.headers.get("location");
@@ -832,6 +832,80 @@ async function listForUser(userId: string) {
   return { subscriptions, articles: articleRows, articleCount: articleCount === null ? articleRows.length : articleCount, refreshLogs: Array.isArray(logs) ? logs : [], keywordTrackingVersion: 1 };
 }
 
+// NBER has no ISSN. Only the W series is in scope (no chapters or technical papers).
+function nberPaperNumber(value: unknown): string {
+  const doi = normalizeDoi(value).match(/^10\.3386\/(w\d+)$/);
+  if (doi) return doi[1];
+  try {
+    const url = new URL(String(value));
+    if (!/^https?:$/.test(url.protocol) || !/^(?:www\.|back\.)?nber\.org$/i.test(url.hostname)) return "";
+    return (url.pathname.match(/^\/papers\/(w\d+)(?:\.rev\d+)?(?:\.pdf)?\/?$/i)?.[1]
+      || url.pathname.match(/^\/system\/files\/working_papers\/(w\d+)(?:\/|\.)/i)?.[1] || "").toLowerCase();
+  } catch { return ""; }
+}
+
+function canonicalNberFeed(feed: FeedItems): FeedItems {
+  const papers = new Map<string, Record<string, unknown>>();
+  for (const item of feed) {
+    const id = nberPaperNumber(item.link) || nberPaperNumber(item.doi);
+    if (!id || papers.has(id)) continue;
+    papers.set(id, { ...item, doi: "10.3386/" + id, link: "https://www.nber.org/papers/" + id });
+  }
+  if (feed.length && !papers.size) throw new Error("未找到有效的 NBER 工作论文编号");
+  return Object.assign([...papers.values()], { feed_kind: feed.feed_kind });
+}
+
+async function discoverNber(subscription: Subscription, now: Date) {
+  const urls = new Set([subscription.feed_url || NBER_WORKING_PAPERS_FEED, "https://www.nber.org/rss/new.xml"]);
+  const failures: string[] = [];
+  for (const url of urls) {
+    try {
+      const items = canonicalNberFeed(await fetchFeed(url, failures.length ? 5000 : 8000));
+      const source = (items.feed_kind || items[0]?.feed_kind) === "atom" ? "atom" : "rss";
+      return { items, source, warning: "" } as const;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "读取失败";
+      failures.push(/timeout|timed out|aborted/i.test(reason) ? "连接超时" : reason);
+    }
+  }
+  const reason = "NBER 官方 RSS 暂不可用（" + [...new Set(failures)].join("、") + "）";
+  try {
+    // Registration time orders papers within a month even when the issue date has no day.
+    const message = await crossref("prefixes/10.3386/works", {
+      sort: "created", order: "desc", rows: "150",
+      select: "DOI,title,author,abstract,published,issued,created,type",
+    });
+    const works: CrossrefWork[] = Array.isArray(message?.items) ? message.items : [];
+    const candidates: FeedItems = [];
+    let latest = "";
+    const lastSuccess = Date.parse(subscription.last_success_at || "");
+    // If the index is behind, anchor the overlap to the newest registration we actually see.
+    let cutoff = -Infinity;
+    for (const work of works) {
+      const doi = normalizeDoi(work.DOI);
+      const title = plainText(Array.isArray(work.title) ? work.title[0] : work.title);
+      const created = dateFromParts(work.created);
+      if (work.type !== "report" || !nberPaperNumber(doi) || !title || !created) continue;
+      if (!latest) {
+        latest = created;
+        if (Number.isFinite(lastSuccess)) {
+          cutoff = Math.min(lastSuccess, now.getTime(), Date.parse(latest)) - 14 * 86400_000;
+        }
+      }
+      if (Date.parse(created) < cutoff) continue;
+      candidates.push({ doi, title, authors: authorNames(work.author), abstract: plainText(work.abstract),
+        publication_date: publicationDate(work), keywords: [] });
+    }
+    if (!latest) throw new Error("未返回有效的 NBER 工作论文");
+    const items = canonicalNberFeed(candidates);
+    if (!Number.isFinite(lastSuccess)) items.length = Math.min(items.length, 40);
+    const warning = reason + "，已使用 Crossref 工作论文记录。最新 DOI 登记日期为 " + latest + "，收录可能滞后。";
+    return { items, source: "crossref", warning } as const;
+  } catch (error) {
+    throw new Error(reason + "，Crossref 后备失败：" + (error instanceof Error ? error.message : "请求失败"));
+  }
+}
+
 async function refreshSubscription(subscription: Subscription) {
   const startedAt = new Date();
   const fallbackSince = new Date(startedAt.getTime() - 90 * 86400_000);
@@ -842,7 +916,8 @@ async function refreshSubscription(subscription: Subscription) {
   let discoverySource: SyncDetails["discovery_source"] = null;
   let crossrefAttempted = false;
   const keyword = isKeywordSubscription(subscription);
-  const attemptedSource = keyword ? "keyword" : subscription.feed_url ? "rss_atom" : "crossref";
+  const nber = subscription.issn === NBER_TRACKER_ID;
+  const attemptedSource = keyword ? "keyword" : nber || subscription.feed_url ? "rss_atom" : "crossref";
   try {
     let feedItems: FeedItems = [];
     let crossrefDiscovery: CrossrefWork[] = [];
@@ -851,8 +926,13 @@ async function refreshSubscription(subscription: Subscription) {
       const keywordSince = new Date(startedAt.getTime() - (subscription.last_checked_at ? 90 : 30) * 86400_000).toISOString().slice(0, 10);
       const result = await discoverKeywordArticles(validateKeywordQuery(subscription.journal_title), keywordSince > since ? keywordSince : since, startedAt.toISOString().slice(0, 10));
       feedItems = result.items; feedRead = true; discoverySource = result.source; fallbackNotice = result.warning;
-    }
-    if (!keyword && subscription.feed_url) {
+    } else if (nber) {
+      const result = await discoverNber(subscription, startedAt);
+      feedItems = result.items;
+      feedRead = true;
+      discoverySource = result.source;
+      fallbackNotice = result.warning;
+    } else if (subscription.feed_url) {
       try {
         feedItems = await fetchFeed(subscription.feed_url);
         feedRead = true;
@@ -864,9 +944,6 @@ async function refreshSubscription(subscription: Subscription) {
     if (!feedRead && subscription.publisher === "手动 RSS") {
       if (fallbackNotice) throw new Error(`${fallbackNotice}；手动登记期刊没有 Crossref 后备，请检查 RSS 地址。`);
       if (!subscription.feed_url) throw new Error("手动登记的期刊需要有效的官网 RSS / Atom 地址才能追踪。");
-    }
-    if (!feedRead && subscription.issn === NBER_TRACKER_ID) {
-      throw new Error(`NBER 官方工作论文 RSS 暂时无法读取${fallbackNotice ? `：${fallbackNotice}` : ""}，请稍后重试。`);
     }
     if (!feedRead && subscription.publisher !== "手动 RSS") {
       crossrefAttempted = true;
@@ -906,10 +983,10 @@ async function refreshSubscription(subscription: Subscription) {
     const [semanticPapers, openAlexWorks, crossrefFallbacks] = await Promise.all([
       semanticScholarByDois(dois).catch(() => new Map<string, Record<string, unknown>>()),
       openAlexWorksByDoi(dois).catch(() => new Map<string, Record<string, unknown>>()),
-      crossrefWorksByDoi(dois),
+      nber && discoverySource === "crossref" ? new Map<string, CrossrefWork>() : crossrefWorksByDoi(dois),
     ]);
     const pageMetadata = new Map<string, { abstract: string; keywords: string[] }>();
-    const pageCandidates = feedItems.filter((item) => {
+    const pageCandidates = nber && (discoverySource === "crossref" || typeof DOMParser === "undefined") ? [] : feedItems.filter((item) => {
       // Fetch a small, bounded set of article pages so we can enrich abstracts
       // and retrieve publisher-declared author keywords (when exposed).
       return /^https:\/\//i.test(String(item.link || ""));
