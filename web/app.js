@@ -355,6 +355,7 @@
     'prompt-library': '提示词库',
     'research-projects': '研究项目',
     'peer-reviews': '审稿',
+    'lecture': '论文讲解',
     'replications': '论文复现',
     'variable-library': '变量库',
     references: '文献与引用',
@@ -1031,11 +1032,13 @@
     applyResearchHubSnapshot(data.researchHub);
   }
 
+  var resetLecture;
   function setAccount(user) {
     var previousDraftAccount = autoSaveDraftAccountKey();
     var previousReviewAccount = account && account.id;
     account = user || null;
     if (previousReviewAccount !== (account && account.id)) {
+      if (resetLecture) resetLecture();
       if (knowledgeImages) knowledgeImages.reset();
       state.variableSearchLocation = null; state.variableSearchOpenRequest++;
       $('#variableSearchLocationBar').hidden = true;
@@ -14379,6 +14382,7 @@
 
   // ===== 初始化 =====
   function init() {
+    if (window.initLecture && document.getElementById("lectureForm")) resetLecture = window.initLecture(downloadBlob);
     // 彻底移除已下线功能的侧栏节点，避免旧版样式或扩展插件将其重新显示。
     $$('.retired-content').forEach(function (node) { node.remove(); });
     $$('.dashboard-retired').forEach(function (node) { node.remove(); });
