@@ -10,7 +10,7 @@ const edgeSource = stripTypeScriptTypes(fs.readFileSync(path.join(root, 'supabas
 const appSource = fs.readFileSync(path.join(root, 'web/app.js'), 'utf8');
 const subscription = { id: 'test-journal', user_id: 'test-user', issn: '1234-5678', journal_title: 'Test Journal', publisher: 'Test Publisher', feed_url: 'https://example.org/rss', enabled: true, last_checked_at: null };
 
-function edgeHarness({ feed = [], feedError, crossrefError, ingestCounts } = {}) {
+function edgeHarness({ feed = [], feedError, crossrefError, supplement = false, ingestCounts } = {}) {
   const writes = [];
   let crossrefCalls = 0;
   const context = vm.createContext({
@@ -25,7 +25,7 @@ function edgeHarness({ feed = [], feedError, crossrefError, ingestCounts } = {})
       } : ingestCounts;
       return [];
     },
-    mockCrossref: async () => { crossrefCalls++; if (crossrefError) throw new Error(crossrefError); return { items: [{ title: ['Fallback article'], abstract: 'Crossref abstract', DOI: '10.1234/test', type: 'journal-article' }] }; }
+    mockCrossref: async () => { crossrefCalls++; if (crossrefError) throw new Error(crossrefError); if (!feedError && !supplement) return {items:[]}; return { items: [{ title: ['Fallback article'], abstract: 'Crossref abstract', DOI: '10.1234/test', type: 'journal-article' }] }; }
   });
   vm.runInContext(edgeSource, context);
   vm.runInContext(`
@@ -47,7 +47,7 @@ for (const kind of ['rss', 'atom']) {
     assert.equal(result.ok, true);
     assert.equal(result.details.discovery_source, kind);
     assert.equal(result.details.status, 'success');
-    assert.equal(harness.crossrefCalls(), 0);
+    assert.equal(harness.crossrefCalls(), 2);
     const article = harness.writes.find(write => write.url === 'rpc/ingest_journal_articles').body.p_articles[0];
     assert.equal(article.abstract_source, kind === 'atom' ? '期刊官网 Atom' : '期刊官网 RSS');
     const stored = harness.writes.find(write => write.url.startsWith('journal_subscriptions')).body;
@@ -101,7 +101,16 @@ test('empty Atom feed keeps its source identity', async () => {
   assert.equal(result.ok, true);
   assert.equal(result.details.discovery_source, 'atom');
   assert.equal(result.processed, 0);
-  assert.equal(harness.crossrefCalls(), 0);
+  assert.equal(harness.crossrefCalls(), 2);
+});
+
+test('Crossref additions alongside a healthy RSS feed retain their own source', async () => {
+  const harness = edgeHarness({feed:[{title:'RSS paper'}], supplement:true});
+  const result = await harness.context.refreshSubscription(subscription);
+  assert.equal(result.processed, 2);
+  const rows = harness.writes.find(w => w.url.startsWith('rpc/')).body.p_articles;
+  assert.equal(rows[1].abstract_source, 'Crossref');
+  assert.deepEqual(rows[1].metadata_sources, ['Crossref']);
 });
 
 function appHarness() {

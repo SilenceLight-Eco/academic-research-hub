@@ -906,6 +906,57 @@ async function discoverNber(subscription: Subscription, now: Date) {
   }
 }
 
+// A publisher may only supply YYYY-MM. Registration time is independent of
+// publication precision and also catches online-first records missing from RSS.
+async function supplementJournal(sub: Subscription, feed: FeedItems, rssOK: boolean, since: string, now: Date) {
+  const createdSince = new Date(now.getTime() - 30 * 86400000).toISOString().slice(0, 10);
+  const byTitle = sub.publisher === "按刊名检索";
+  const path = byTitle ? "works" : `journals/${encodeURIComponent(sub.issn)}/works`;
+  const notices: string[] = [];
+  const records = new Map<string, CrossrefWork>();
+  const byDoi = new Map<string, Record<string, unknown>>();
+  const byTitleKey = new Map<string, Record<string, unknown>>();
+  const merged: FeedItems = [];
+  function add(entry: Record<string, unknown>) {
+    const doi = normalizeDoi(entry.doi);
+    const key = normalizeTitle(entry.title);
+    const same = key.length >= 12 ? byTitleKey.get(key) : undefined;
+    const previous = (doi && byDoi.get(doi)) || (same && (!doi || !same.doi) ? same : undefined);
+    const item = previous || entry;
+    if (!previous) merged.push(item);
+    if (doi) { item.doi = doi; byDoi.set(doi, item); }
+    if (key) byTitleKey.set(key, item);
+  }
+  feed.forEach(add);
+  let succeeded = false;
+  for (const sort of ["created", "published"]) {
+    const filter = sort === "created" ? `from-created-date:${createdSince}` : `from-pub-date:${since}`;
+    const limit = sort === "created" ? 100 : 40;
+    try {
+      const result = await crossref(path, {
+        sort, order: "desc", rows: String(limit),
+        filter: filter + ",type:journal-article" + (byTitle ? ",container-title:" + sub.journal_title : ""),
+        select: "DOI,title,author,abstract,published,published-online,published-print,issued,URL,type",
+      });
+      if (!Array.isArray(result?.items)) throw new Error("响应格式异常");
+      succeeded = true;
+      if (sort === "created" && result["total-results"] > limit) notices.push("近30天注册量超过100篇，本次仅检查最新100篇注册记录");
+      for (const work of result.items) {
+        const doi = normalizeDoi(work.DOI);
+        const title = plainText(Array.isArray(work.title) ? work.title[0] : work.title);
+        if (!title || !doi || records.has(doi) || (work.type && work.type !== "journal-article")) continue;
+        records.set(doi, work);
+        add({ title, doi, link: plainText(work.URL), authors: authorNames(work.author),
+          abstract: plainText(work.abstract), publication_date: publicationDate(work), fromCrossref: true });
+      }
+    } catch (err) {
+      notices.push(`Crossref ${sort === "created" ? "注册日期" : "发表日期"}查询失败：${err instanceof Error ? err.message : "请求失败"}`);
+    }
+  }
+  if (!rssOK && !succeeded) throw new Error(notices.join("；"));
+  return { merged, records, notices };
+}
+
 async function refreshSubscription(subscription: Subscription) {
   const startedAt = new Date();
   const fallbackSince = new Date(startedAt.getTime() - 90 * 86400_000);
@@ -920,7 +971,7 @@ async function refreshSubscription(subscription: Subscription) {
   const attemptedSource = keyword ? "keyword" : nber || subscription.feed_url ? "rss_atom" : "crossref";
   try {
     let feedItems: FeedItems = [];
-    let crossrefDiscovery: CrossrefWork[] = [];
+    let crossrefDiscovery = new Map<string, CrossrefWork>();
     let feedRead = false;
     if (keyword) {
       const keywordSince = new Date(startedAt.getTime() - (subscription.last_checked_at ? 90 : 30) * 86400_000).toISOString().slice(0, 10);
@@ -941,49 +992,26 @@ async function refreshSubscription(subscription: Subscription) {
         fallbackNotice = `官网 RSS / Atom 读取失败：${error instanceof Error ? error.message : "读取失败"}`;
       }
     }
-    if (!feedRead && subscription.publisher === "手动 RSS") {
-      if (fallbackNotice) throw new Error(`${fallbackNotice}；手动登记期刊没有 Crossref 后备，请检查 RSS 地址。`);
-      if (!subscription.feed_url) throw new Error("手动登记的期刊需要有效的官网 RSS / Atom 地址才能追踪。");
-    }
-    if (!feedRead && subscription.publisher !== "手动 RSS") {
+    const manualOnly = subscription.publisher === "手动 RSS" && !normalizeIssn(subscription.issn);
+    if (!feedRead && manualOnly) throw new Error(fallbackNotice || "请填写有效的官网 RSS 地址");
+    if (!keyword && !nber && !manualOnly) {
       crossrefAttempted = true;
-      const message = subscription.publisher === "按刊名检索"
-        ? await crossref("works", {
-          filter: `from-pub-date:${since},container-title:${subscription.journal_title}`,
-          sort: "published",
-          order: "desc",
-          rows: "40",
-        })
-        : await crossref(`journals/${encodeURIComponent(subscription.issn)}/works`, {
-        filter: `from-pub-date:${since}`,
-        sort: "published",
-        order: "desc",
-        rows: "40",
-      });
-      crossrefDiscovery = (Array.isArray(message.items) ? message.items : [])
-        .filter((item: CrossrefWork) => !item.type || item.type === "journal-article")
-        .slice(0, 40) as CrossrefWork[];
-      discoverySource = "crossref";
-      if (fallbackNotice) fallbackNotice += "；本次已使用 Crossref 后备完成检查。";
-      if (!crossrefDiscovery.length && subscription.publisher === "按刊名检索") {
-        throw new Error(`Crossref 暂未找到「${subscription.journal_title}」的可追踪文章；请填写该刊官网 RSS / Atom 地址后重试。`);
+      const extra = await supplementJournal(subscription, feedItems, feedRead, since, startedAt);
+      feedItems = extra.merged;
+      crossrefDiscovery = extra.records;
+      if (!feedRead) {
+        if (!feedItems.length && subscription.publisher === "按刊名检索") throw new Error("Crossref 暂未找到该期刊文章，请检查刊名或填写官网 RSS 地址");
+        discoverySource = "crossref";
+        if (fallbackNotice) fallbackNotice += "；本次已使用 Crossref 后备完成检查。";
       }
-      feedItems = crossrefDiscovery.map((work) => ({
-        title: plainText(Array.isArray(work.title) ? work.title[0] : work.title),
-        link: plainText(work.URL),
-        authors: authorNames(work.author),
-        abstract: plainText(work.abstract),
-        keywords: [],
-        publication_date: publicationDate(work),
-        doi: normalizeDoi(work.DOI),
-      }));
+      fallbackNotice = [fallbackNotice, ...extra.notices].filter(Boolean).join("；");
     }
 
     const dois = feedItems.map((item) => normalizeDoi(item.doi)).filter(Boolean);
     const [semanticPapers, openAlexWorks, crossrefFallbacks] = await Promise.all([
       semanticScholarByDois(dois).catch(() => new Map<string, Record<string, unknown>>()),
       openAlexWorksByDoi(dois).catch(() => new Map<string, Record<string, unknown>>()),
-      nber && discoverySource === "crossref" ? new Map<string, CrossrefWork>() : crossrefWorksByDoi(dois),
+      nber && discoverySource === "crossref" ? new Map<string, CrossrefWork>() : crossrefWorksByDoi(dois.filter(doi => !crossrefDiscovery.has(doi))),
     ]);
     const pageMetadata = new Map<string, { abstract: string; keywords: string[] }>();
     const pageCandidates = nber && (discoverySource === "crossref" || typeof DOMParser === "undefined") ? [] : feedItems.filter((item) => {
@@ -1000,7 +1028,7 @@ async function refreshSubscription(subscription: Subscription) {
       const doi = normalizeDoi(item.doi);
       const semantic = doi ? semanticPapers.get(doi) : undefined;
       const openAlex = doi ? openAlexWorks.get(doi) : undefined;
-      const fallback = doi ? crossrefFallbacks.get(doi) : undefined;
+      const fallback = doi ? crossrefDiscovery.get(doi) || crossrefFallbacks.get(doi) : undefined;
       const semanticAuthors = semantic && Array.isArray(semantic.authors)
         ? semantic.authors.map((author: Record<string, unknown>) => plainText(author.name)).filter(Boolean)
         : [];
@@ -1020,7 +1048,7 @@ async function refreshSubscription(subscription: Subscription) {
       const title = plainText(item.title || (semantic && semantic.title) || (fallback && (Array.isArray(fallback.title) ? fallback.title[0] : fallback.title))) || "未命名文章";
       const url = plainText(item.link || (fallback && fallback.URL)) || (doi ? `https://doi.org/${doi}` : "");
       const sources = [];
-      const discoveryLabel = discoverySource === "semantic_scholar" ? "Semantic Scholar" : discoverySource === "crossref" ? "Crossref" : discoverySource === "atom" ? "期刊官网 Atom" : "期刊官网 RSS";
+      const discoveryLabel = item.fromCrossref ? "Crossref" : discoverySource === "semantic_scholar" ? "Semantic Scholar" : discoverySource === "crossref" ? "Crossref" : discoverySource === "atom" ? "期刊官网 Atom" : "期刊官网 RSS";
       sources.push(discoveryLabel);
       if (keyword && item.journal_title) sources.push(`来源期刊：${plainText(item.journal_title).slice(0, 300)}`);
       if (semantic) sources.push("Semantic Scholar");
