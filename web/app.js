@@ -6703,26 +6703,6 @@
       node.textContent = text || '';
       node.classList.toggle('is-error', Boolean(isError));
       node.hidden = !text;
-      if (!isError && text !== trackerTitleTranslations[String(article.title).trim()]?.text) return;
-      function action(label, handler) {
-        var button=document.createElement('button');
-        button.type='button';
-        button.textContent=label;
-        button.style.cssText='margin-left:8px;padding:3px 8px;color:inherit;border:1px solid currentColor;border-radius:6px;background:transparent;cursor:pointer';
-        button.onclick=function(event){event.stopPropagation();handler();};
-        node.appendChild(button);
-      }
-      action('重新翻译',function(){scheduleTrackerTitleTranslation(article,true);});
-      if (isError && window.Translator) action('本机翻译',async function(){
-        var epoch=translationEpoch, title=String(article.title).trim();
-        setTrackerTitleTranslation(article,'正在准备本机翻译…',false);
-        var result=await translateOffline(title,true).catch(function(){return '';});
-        if(epoch!==translationEpoch)return;
-        if(!result)return updateTranslation(title,'当前设备无法使用本机翻译',true);
-        delete trackerTitleTranslationFailedAt[title];
-        saveTrackerTitleTranslation(title,result).catch(function(){});
-        updateTranslation(title,result,false);
-      });
     });
   }
 
@@ -6733,6 +6713,8 @@
   var translationDb;
   function resetTranslationQueue() {
     translationEpoch++;
+    titleBatch = null;
+    if (typeof $ === 'function' && $('#trackerTranslationProgress')) showTitleBatch('',false);
     trackerTitleTranslationQueue.length = 0;
     trackerTitleTranslationQueued = Object.create(null);
     trackerTitleTranslationFailedAt = Object.create(null);
@@ -6862,14 +6844,73 @@
     });
   }
 
+  var titleBatch = null;
+
+  function showTitleBatch(message, busy) {
+    $('#trackerTranslatePage').disabled = busy;
+    $('#trackerTranslateLocal').disabled = busy;
+    $('#trackerTranslationProgress').textContent = message;
+  }
+
+  function completeBatchTitle(batch, success) {
+    if (!batch || batch !== titleBatch) return;
+    batch.done++;
+    if (!success) batch.failed++;
+    var busy = batch.done < batch.total;
+    var label = batch.local ? '本机翻译' : '重新翻译';
+    showTitleBatch(label + (busy ? '中 ' : '完成 ') + batch.done + '/' + batch.total +
+      (batch.failed ? ' · ' + batch.failed + ' 条失败，已有译文已保留' : ''), busy);
+    if (!busy) titleBatch = null;
+  }
+
+  async function translateTrackerPage(local) {
+    if (titleBatch) return;
+    var articles = new Map((state.journalTracker.articles || []).map(function(a){return [String(a.id),a];}));
+    var titles = new Set();
+    $$('#trackerArticles [data-tracker-title-translation]').forEach(function(node){
+      if (node.closest('[hidden]') || !node.getClientRects().length) return;
+      var title = String(articles.get(String(node.dataset.trackerTitleTranslation))?.title || '').trim();
+      if (trackerTitleNeedsTranslation(title)) titles.add(title);
+    });
+    if (!titles.size) return showTitleBatch('本页没有需要翻译的英文标题', false);
+    if (local && !window.Translator) return showTitleBatch('此浏览器不支持本机翻译，可使用一键重新翻译',false);
+    var batch = titleBatch = {total:titles.size,done:0,failed:0,local:local};
+    showTitleBatch(local ? '正在准备本机翻译…' : '正在重新翻译…',true);
+    // Replace only tasks for this page, including retries waiting on timers.
+    var tasks = Array.from(titles,function(title){
+      var task = {title:title,epoch:translationEpoch,force:true,attempt:0,batch:batch};
+      trackerTitleTranslationQueued[title] = task;
+      delete trackerTitleTranslationFailedAt[title];
+      if (!trackerTitleTranslations[title]) updateTranslation(title,local?'正在本机翻译…':'正在重新翻译…',false);
+      return task;
+    });
+    trackerTitleTranslationQueue = trackerTitleTranslationQueue.filter(function(task){return !titles.has(task.title);});
+    if (!local) {
+      trackerTitleTranslationQueue.unshift(...tasks);
+      processTrackerTitleTranslationQueue();
+      return;
+    }
+    // The first create() must run in the click handler for language pack downloads.
+    for (var task of tasks) {
+      var text = await translateOffline(task.title,true).catch(function(){return '';});
+      if (batch !== titleBatch) return;
+      delete trackerTitleTranslationQueued[task.title];
+      if (text) saveTrackerTitleTranslation(task.title,text).catch(function(){});
+      var previous = trackerTitleTranslations[task.title]?.text;
+      updateTranslation(task.title,text || previous || '本机翻译失败，请检查语言包',!text && !previous);
+      completeBatchTitle(batch,Boolean(text));
+    }
+  }
+
   async function processTrackerTitleTranslationQueue() {
     if (trackerTitleTranslationRunning || !trackerTitleTranslationQueue.length) return;
     var task=trackerTitleTranslationQueue.shift(), title=task.title;
     trackerTitleTranslationRunning=true;
-    var pending=false, delay=450;
+    var pending=false, delay=450, success=false;
     try {
+      if (trackerTitleTranslationQueued[title] !== task) { delay=0; return; }
       var cached = !task.force && !task.attempt && await readTranslation(title);
-      if (task.epoch !== translationEpoch) return;
+      if (trackerTitleTranslationQueued[title] !== task) return;
       var text = cached?.text || (!task.force && trackerTitleTranslations[title]?.text);
       if (text) {
         trackerTitleTranslations[title]={text:text};
@@ -6880,22 +6921,23 @@
       try {
         text = await requestTitleTranslation(title);
       } catch (err) {
-        if (task.epoch !== translationEpoch) return;
+        if (trackerTitleTranslationQueued[title] !== task) return;
         text = await translateOffline(title,false).catch(function(){return '';});
         if (!text) throw err;
       }
-      if (task.epoch !== translationEpoch) return;
+      if (trackerTitleTranslationQueued[title] !== task) return;
+      success=true;
       delete trackerTitleTranslationFailedAt[title];
       saveTrackerTitleTranslation(title,text).catch(function(){});
       updateTranslation(title,text,false);
     } catch (err) {
-      if (task.epoch !== translationEpoch) return;
+      if (trackerTitleTranslationQueued[title] !== task) return;
       if (err.retry && task.attempt < 3) {
         pending=true;
         task.attempt++;
         updateTranslation(title,err.message+'，等待重试 '+task.attempt+'/3',false);
         window.setTimeout(function(){
-          if (task.epoch !== translationEpoch) return;
+          if (trackerTitleTranslationQueued[title] !== task) return;
           trackerTitleTranslationQueue.push(task);
           processTrackerTitleTranslationQueue();
         },1000*Math.pow(2,task.attempt));
@@ -6904,28 +6946,30 @@
         var until=translationPause?.until || 0;
         if (until>Date.now()) message+='（'+new Date(until).toLocaleTimeString()+' 后可重试）';
         trackerTitleTranslationFailedAt[title]={message:message,until:Math.max(Date.now()+30000,until)};
-        updateTranslation(title,message,true);
+        var previous = trackerTitleTranslations[title]?.text;
+        updateTranslation(title,previous || message,!previous);
         delay=0;
       }
     } finally {
-      if (!pending && task.epoch===translationEpoch) delete trackerTitleTranslationQueued[title];
+      if (!pending && trackerTitleTranslationQueued[title] === task) {
+        delete trackerTitleTranslationQueued[title];
+        completeBatchTitle(task.batch,success);
+      }
       window.setTimeout(function(){trackerTitleTranslationRunning=false;processTrackerTitleTranslationQueue();},delay);
     }
   }
 
-  function scheduleTrackerTitleTranslation(article, force) {
+  function scheduleTrackerTitleTranslation(article) {
     var title=String(article?.title || '').trim();
     if (!article?.id || !trackerTitleNeedsTranslation(title)) return;
     if (trackerTitleTranslationQueued[title]) return;
-    if (force) delete trackerTitleTranslationFailedAt[title];
-    if (!force && trackerTitleTranslations[title]?.text) return setTrackerTitleTranslation(article,trackerTitleTranslations[title].text,false);
+    if (trackerTitleTranslations[title]?.text) return setTrackerTitleTranslation(article,trackerTitleTranslations[title].text,false);
     var failed=trackerTitleTranslationFailedAt[title];
-    if (!force && failed && Date.now()<failed.until) return setTrackerTitleTranslation(article,failed.message,true);
+    if (failed && Date.now()<failed.until) return setTrackerTitleTranslation(article,failed.message,true);
     setTrackerTitleTranslation(article,'正在自动翻译…',false);
-    trackerTitleTranslationQueued[title]=true;
-    var task={title:title,epoch:translationEpoch,attempt:0,force:force};
-    if (force) trackerTitleTranslationQueue.unshift(task);
-    else trackerTitleTranslationQueue.push(task);
+    var task={title:title,attempt:0};
+    trackerTitleTranslationQueued[title]=task;
+    trackerTitleTranslationQueue.push(task);
     processTrackerTitleTranslationQueue();
   }
 
@@ -8211,6 +8255,8 @@
       if (rankButton) { queryTrackerJournalRank(rankButton.dataset.trackerJournalRank, rankButton); return; }
       handleTrackerArticleAction(event);
     });
+    $('#trackerTranslatePage').addEventListener('click', function(){translateTrackerPage(false);});
+    $('#trackerTranslateLocal').addEventListener('click', function(){translateTrackerPage(true);});
     $('#trackerEasyScholarSetup').addEventListener('click', openTrackerEasyScholarSettings);
     $('#trackerEasyScholarCancel').addEventListener('click', closeTrackerEasyScholarSettings);
     $('#trackerEasyScholarOverlay').addEventListener('click', function (event) { if (event.target === this) closeTrackerEasyScholarSettings(); });

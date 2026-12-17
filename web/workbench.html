@@ -639,6 +639,12 @@
                 <button id="trackerZoteroSetup" type="button">桌面 Zotero 连接</button>
               </div>
             </div>
+            <div class="tracker-bulk-toolbar" role="group" aria-label="本页标题翻译">
+              <span>本页标题</span>
+              <button id="trackerTranslatePage" type="button" title="重新请求本页已展开的英文标题">一键重新翻译</button>
+              <button id="trackerTranslateLocal" type="button" title="仅使用设备上的翻译模型，首次使用可能需要下载语言包">本机翻译</button>
+              <span id="trackerTranslationProgress" role="status"></span>
+            </div>
             <div class="tracker-bulk-toolbar" aria-label="批量加入文献库">
               <label class="tracker-reference-folder">保存到<select id="trackerReferenceFolder" aria-label="加入文献库的目标文件夹"><option value="">未分类</option></select></label>
               <button id="trackerReferenceFolderRefresh" type="button">刷新文件夹</button>
@@ -1715,7 +1721,7 @@
   <script src="attachment-bulk.js?v=20261215-01"></script>
   <script src="knowledge-images.js?v=20261215-01"></script>
   <script src="lecture.js?v=1"></script>
-  <script src="app.js?v=20261217-01"></script>
+  <script src="app.js?v=20261217-02"></script>
   <script src="attachments.js?v=20261215-01"></script>
 </body>
 </html>
