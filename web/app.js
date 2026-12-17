@@ -1038,6 +1038,7 @@
     var previousReviewAccount = account && account.id;
     account = user || null;
     if (previousReviewAccount !== (account && account.id)) {
+      resetTranslationQueue();
       if (resetLecture) resetLecture();
       if (knowledgeImages) knowledgeImages.reset();
       state.variableSearchLocation = null; state.variableSearchOpenRequest++;
@@ -6680,11 +6681,11 @@
   var trackerTitleTranslationQueue = [];
   var trackerTitleTranslationQueued = Object.create(null);
   var trackerTitleTranslationFailedAt = Object.create(null);
-  var trackerTitleTranslationServiceFailedAt = 0;
+
   var trackerTitleTranslationRunning = false;
   try {
     var savedTitleTranslations = JSON.parse(localStorage.getItem(trackerTitleTranslationStorageKey) || '{}');
-    if (savedTitleTranslations && typeof savedTitleTranslations === 'object' && !Array.isArray(savedTitleTranslations)) trackerTitleTranslations = savedTitleTranslations;
+    if (savedTitleTranslations && typeof savedTitleTranslations === 'object' && !Array.isArray(savedTitleTranslations)) trackerTitleTranslations = Object.assign(Object.create(null), savedTitleTranslations);
   } catch (_) {}
 
   function trackerTitleNeedsTranslation(title) {
@@ -6702,16 +6703,84 @@
       node.textContent = text || '';
       node.classList.toggle('is-error', Boolean(isError));
       node.hidden = !text;
+      if (!isError && text !== trackerTitleTranslations[String(article.title).trim()]?.text) return;
+      function action(label, handler) {
+        var button=document.createElement('button');
+        button.type='button';
+        button.textContent=label;
+        button.style.cssText='margin-left:8px;padding:3px 8px;color:inherit;border:1px solid currentColor;border-radius:6px;background:transparent;cursor:pointer';
+        button.onclick=function(event){event.stopPropagation();handler();};
+        node.appendChild(button);
+      }
+      action('重新翻译',function(){scheduleTrackerTitleTranslation(article,true);});
+      if (isError && window.Translator) action('本机翻译',async function(){
+        var epoch=translationEpoch, title=String(article.title).trim();
+        setTrackerTitleTranslation(article,'正在准备本机翻译…',false);
+        var result=await translateOffline(title,true).catch(function(){return '';});
+        if(epoch!==translationEpoch)return;
+        if(!result)return updateTranslation(title,'当前设备无法使用本机翻译',true);
+        delete trackerTitleTranslationFailedAt[title];
+        saveTrackerTitleTranslation(title,result).catch(function(){});
+        updateTranslation(title,result,false);
+      });
     });
   }
 
-  function saveTrackerTitleTranslation(title, translatedText) {
-    trackerTitleTranslations[title] = { text: translatedText, savedAt: Date.now() };
-    var keys = Object.keys(trackerTitleTranslations).sort(function (left, right) {
-      return Number(trackerTitleTranslations[left].savedAt || 0) - Number(trackerTitleTranslations[right].savedAt || 0);
-    });
-    while (keys.length > 400) delete trackerTitleTranslations[keys.shift()];
-    try { localStorage.setItem(trackerTitleTranslationStorageKey, JSON.stringify(trackerTitleTranslations)); } catch (_) {}
+  var translationEpoch = 0;
+  var translationPause = null;
+  var localTranslator;
+  var localPair = {sourceLanguage:'en', targetLanguage:'zh'};
+  var translationDb;
+  function resetTranslationQueue() {
+    translationEpoch++;
+    trackerTitleTranslationQueue.length = 0;
+    trackerTitleTranslationQueued = Object.create(null);
+    trackerTitleTranslationFailedAt = Object.create(null);
+    translationPause = null;
+  }
+
+  function openTranslationCache() {
+    if (!translationDb) translationDb = new Promise(function(resolve) {
+      var req = indexedDB.open('academic-title-translations', 1);
+      req.onupgradeneeded = function() {
+        req.result.createObjectStore('titles', {keyPath:'title'}).createIndex('age','savedAt');
+      };
+      req.onsuccess = function() { resolve(req.result); };
+      req.onerror = req.onblocked = function() { resolve(null); };
+    }).catch(function(){return null;});
+    return translationDb;
+  }
+
+  async function readTranslation(title) {
+    var db = await openTranslationCache();
+    if (!db) return null;
+    return new Promise(function(resolve) {
+      var req = db.transaction('titles').objectStore('titles').get(title);
+      req.onsuccess = function(){ resolve(req.result); };
+      req.onerror = function(){ resolve(null); };
+    }).catch(function(){return null;});
+  }
+
+  async function saveTrackerTitleTranslation(title, text) {
+    var entry = {title:title, text:text, savedAt:Date.now()};
+    trackerTitleTranslations[title] = entry;
+    var db = await openTranslationCache();
+    if (!db) return;
+    var store = db.transaction('titles','readwrite').objectStore('titles');
+    store.put(entry);
+    var count = store.count();
+    count.onsuccess = function() {
+      var excess = count.result - 10000;
+      if (excess <= 0) return;
+      var oldest = store.index('age').openCursor();
+      oldest.onsuccess = function(){
+        var cursor = oldest.result;
+        if (!cursor || excess <= 0) return;
+        cursor.delete();
+        delete trackerTitleTranslations[cursor.primaryKey];
+        if (--excess > 0) cursor.continue();
+      };
+    };
   }
 
   function decodeTrackerTranslationEntities(value) {
@@ -6724,67 +6793,139 @@
     });
   }
 
-  function processTrackerTitleTranslationQueue() {
-    if (trackerTitleTranslationRunning || !trackerTitleTranslationQueue.length) return;
-    var task = trackerTitleTranslationQueue.shift();
-    trackerTitleTranslationRunning = true;
-    var params = new URLSearchParams({ q: task.title, langpair: 'en|zh-CN', mt: '1' });
-    var emailPromise = typeof window.__academicGetCurrentUserEmail === 'function'
-      ? window.__academicGetCurrentUserEmail().catch(function () { return ''; })
-      : Promise.resolve('');
-    var controller = new AbortController();
-    var timeout = window.setTimeout(function () { controller.abort(); }, 12000);
-    emailPromise.then(function (email) {
-      if (email) params.set('de', email);
-      return fetch('https://api.mymemory.translated.net/get?' + params.toString(), { method: 'GET', mode: 'cors', credentials: 'omit', signal: controller.signal });
-    })
-      .then(function (response) {
-        if (!response.ok) throw new Error('translation request failed');
-        return response.json();
-      })
-      .then(function (result) {
-        var translated = result && result.responseData && result.responseData.translatedText;
-        if (Number(result && result.responseStatus) !== 200 || !translated || !String(translated).trim()) throw new Error('translation unavailable');
-        translated = decodeTrackerTranslationEntities(translated).trim();
-        if (!translated) throw new Error('empty translation');
-        saveTrackerTitleTranslation(task.title, translated);
-        (state.journalTracker.articles || []).filter(function (article) { return String(article.title || '').trim() === task.title; }).forEach(function (article) {
-          setTrackerTitleTranslation(article, translated, false);
-        });
-      })
-      .catch(function () {
-        trackerTitleTranslationServiceFailedAt = Date.now();
-        trackerTitleTranslationFailedAt[task.title] = Date.now();
-        var failedTasks = [task].concat(trackerTitleTranslationQueue.splice(0));
-        failedTasks.forEach(function (failedTask) {
-          delete trackerTitleTranslationQueued[failedTask.title];
-          trackerTitleTranslationFailedAt[failedTask.title] = Date.now();
-          (state.journalTracker.articles || []).filter(function (article) { return String(article.title || '').trim() === failedTask.title; }).forEach(function (article) {
-          setTrackerTitleTranslation(article, '自动翻译暂不可用', true);
-          });
-        });
-      })
-      .then(function () {
-        window.clearTimeout(timeout);
-        delete trackerTitleTranslationQueued[task.title];
-        trackerTitleTranslationRunning = false;
-        window.setTimeout(processTrackerTitleTranslationQueue, 450);
-      });
+  function translationError(message, retry, wait, epoch) {
+    if (wait && epoch===translationEpoch) translationPause = {until:Date.now()+wait, message:message};
+    return Object.assign(new Error(message), {retry:retry});
   }
 
-  function scheduleTrackerTitleTranslation(article) {
-    var title = String(article && article.title || '').trim();
-    if (!article || !article.id || !trackerTitleNeedsTranslation(title)) return;
-    if (new Blob([title]).size > 500) { setTrackerTitleTranslation(article, '标题过长，暂无法自动翻译', true); return; }
-    var cached = trackerTitleTranslations[title];
-    if (cached && cached.text) { setTrackerTitleTranslation(article, cached.text, false); return; }
-    if (trackerTitleTranslationServiceFailedAt && Date.now() - trackerTitleTranslationServiceFailedAt < 15 * 60 * 1000) { setTrackerTitleTranslation(article, '自动翻译暂不可用', true); return; }
-    var failedAt = Number(trackerTitleTranslationFailedAt[title] || 0);
-    if (failedAt && Date.now() - failedAt < 15 * 60 * 1000) { setTrackerTitleTranslation(article, '自动翻译暂不可用', true); return; }
-    setTrackerTitleTranslation(article, '正在自动翻译…', false);
-    if (trackerTitleTranslationQueued[title] || trackerTitleTranslationRunning && trackerTitleTranslationQueue.some(function (task) { return task.title === title; })) return;
-    trackerTitleTranslationQueued[title] = true;
-    trackerTitleTranslationQueue.push({ title: title });
+  async function requestTitleTranslation(title) {
+    if (new Blob([title]).size > 500) throw translationError('标题超过在线翻译长度限制');
+    if (translationPause && Date.now() < translationPause.until) throw translationError(translationPause.message);
+    var epoch = translationEpoch;
+    var params = new URLSearchParams({q:title, langpair:'en|zh-CN', mt:'1'});
+    var controller = new AbortController();
+    var timeout;
+    try {
+      var result = await Promise.race([
+        (async function(){
+          var email = typeof window.__academicGetCurrentUserEmail === 'function'
+            ? await window.__academicGetCurrentUserEmail().catch(function(){return '';}) : '';
+          if (controller.signal.aborted || epoch!==translationEpoch) return;
+          if (email) params.set('de', email);
+          var response = await fetch('https://api.mymemory.translated.net/get?' + params, {
+            credentials:'omit', signal:controller.signal
+          });
+          var body = await response.json().catch(function(){return {};});
+          var code = response.ok ? Number(body.responseStatus) : response.status;
+          var raw = String(body.responseData?.translatedText || '').trim();
+          var detail = String(body.responseDetails || '') + ' ' + raw;
+          if (body.quotaFinished === true || /MYMEMORY WARNING|DAILY LIMIT|QUOTA EXCEEDED/i.test(detail)) {
+            throw translationError('今日翻译额度已用尽，稍后再试', false, 3600000, epoch);
+          }
+          if (code === 429) {
+            var seconds = Number(response.headers.get('Retry-After')) || 60;
+            throw translationError('翻译请求过于频繁，请稍后重试', false, Math.min(86400,Math.max(1,seconds))*1000, epoch);
+          }
+          if (code !== 200) throw translationError('翻译接口异常（'+(code || '无效响应')+'）', !code || code>=500 || code===408);
+          var text = decodeTrackerTranslationEntities(raw).trim();
+          if (!text || text===title) throw translationError('未返回有效译文', true);
+          return text;
+        })(),
+        new Promise(function(_,reject){
+          timeout=window.setTimeout(function(){
+            controller.abort();
+            reject(translationError('翻译请求超时',true));
+          },12000);
+        })
+      ]);
+      return result;
+    } catch (err) {
+      if (err && typeof err==='object' && 'retry' in err) throw err;
+      throw translationError('翻译服务连接失败，请检查网络',true);
+    } finally { window.clearTimeout(timeout); }
+  }
+
+  async function translateOffline(title, allowDownload) {
+    if (!window.Translator) return '';
+    if (!localTranslator) {
+      if (!allowDownload && await window.Translator.availability(localPair) !== 'available') return '';
+      localTranslator = window.Translator.create(localPair).catch(function(err){localTranslator=null;throw err;});
+    }
+    var translator = await localTranslator;
+    var text = (await translator.translate(title)).trim();
+    return text === title ? '' : text;
+  }
+
+  function updateTranslation(title, message, failed) {
+    (state.journalTracker.articles || []).forEach(function(article){
+      if (String(article.title || '').trim()===title) setTrackerTitleTranslation(article,message,failed);
+    });
+  }
+
+  async function processTrackerTitleTranslationQueue() {
+    if (trackerTitleTranslationRunning || !trackerTitleTranslationQueue.length) return;
+    var task=trackerTitleTranslationQueue.shift(), title=task.title;
+    trackerTitleTranslationRunning=true;
+    var pending=false, delay=450;
+    try {
+      var cached = !task.force && !task.attempt && await readTranslation(title);
+      if (task.epoch !== translationEpoch) return;
+      var text = cached?.text || (!task.force && trackerTitleTranslations[title]?.text);
+      if (text) {
+        trackerTitleTranslations[title]={text:text};
+        updateTranslation(title,text,false);
+        delay=0;
+        return;
+      }
+      try {
+        text = await requestTitleTranslation(title);
+      } catch (err) {
+        if (task.epoch !== translationEpoch) return;
+        text = await translateOffline(title,false).catch(function(){return '';});
+        if (!text) throw err;
+      }
+      if (task.epoch !== translationEpoch) return;
+      delete trackerTitleTranslationFailedAt[title];
+      saveTrackerTitleTranslation(title,text).catch(function(){});
+      updateTranslation(title,text,false);
+    } catch (err) {
+      if (task.epoch !== translationEpoch) return;
+      if (err.retry && task.attempt < 3) {
+        pending=true;
+        task.attempt++;
+        updateTranslation(title,err.message+'，等待重试 '+task.attempt+'/3',false);
+        window.setTimeout(function(){
+          if (task.epoch !== translationEpoch) return;
+          trackerTitleTranslationQueue.push(task);
+          processTrackerTitleTranslationQueue();
+        },1000*Math.pow(2,task.attempt));
+      } else {
+        var message=err.message;
+        var until=translationPause?.until || 0;
+        if (until>Date.now()) message+='（'+new Date(until).toLocaleTimeString()+' 后可重试）';
+        trackerTitleTranslationFailedAt[title]={message:message,until:Math.max(Date.now()+30000,until)};
+        updateTranslation(title,message,true);
+        delay=0;
+      }
+    } finally {
+      if (!pending && task.epoch===translationEpoch) delete trackerTitleTranslationQueued[title];
+      window.setTimeout(function(){trackerTitleTranslationRunning=false;processTrackerTitleTranslationQueue();},delay);
+    }
+  }
+
+  function scheduleTrackerTitleTranslation(article, force) {
+    var title=String(article?.title || '').trim();
+    if (!article?.id || !trackerTitleNeedsTranslation(title)) return;
+    if (trackerTitleTranslationQueued[title]) return;
+    if (force) delete trackerTitleTranslationFailedAt[title];
+    if (!force && trackerTitleTranslations[title]?.text) return setTrackerTitleTranslation(article,trackerTitleTranslations[title].text,false);
+    var failed=trackerTitleTranslationFailedAt[title];
+    if (!force && failed && Date.now()<failed.until) return setTrackerTitleTranslation(article,failed.message,true);
+    setTrackerTitleTranslation(article,'正在自动翻译…',false);
+    trackerTitleTranslationQueued[title]=true;
+    var task={title:title,epoch:translationEpoch,attempt:0,force:force};
+    if (force) trackerTitleTranslationQueue.unshift(task);
+    else trackerTitleTranslationQueue.push(task);
     processTrackerTitleTranslationQueue();
   }
 
@@ -6834,7 +6975,7 @@
     var journal = trackerSubscriptionMap()[String(article.subscription_id)] || {};
     if (/^KEYWORD-/.test(journal.issn || '')) journal = trackerArticleJournal(article, journal);
     var title = article.title || '未命名文章';
-    var titleTranslation = trackerTitleNeedsTranslation(title) ? '<p class="tracker-title-translation" title="翻译请求会发送论文标题至 MyMemory；译文缓存在本机" data-tracker-title-translation="' + escapeHtml(article.id) + '" aria-live="polite">正在自动翻译…</p>' : '';
+    var titleTranslation = trackerTitleNeedsTranslation(title) ? '<p class="tracker-title-translation" title="在线翻译会将标题和可用的登录邮箱发送给 MyMemory，失败时可使用本机翻译。译文仅缓存在本机" data-tracker-title-translation="' + escapeHtml(article.id) + '" aria-live="polite">正在自动翻译…</p>' : '';
     var authors = Array.isArray(article.authors) && article.authors.length ? article.authors.join('；') : '作者信息暂缺';
     var keywords = Array.isArray(article.keywords) ? article.keywords : [];
     var sourceUrl = article.url || (article.doi ? 'https://doi.org/' + article.doi : '');
@@ -7132,7 +7273,7 @@
       var authors = Array.isArray(article.authors) && article.authors.length ? article.authors.join('；') : '作者信息暂缺';
       var keywords = Array.isArray(article.keywords) ? article.keywords : [];
       var title = article.title || '未命名文章';
-      var titleTranslation = trackerTitleNeedsTranslation(title) ? '<p class="tracker-title-translation" title="翻译请求会发送论文标题至 MyMemory；译文缓存在本机" data-tracker-title-translation="' + escapeHtml(article.id) + '" aria-live="polite">正在自动翻译…</p>' : '';
+      var titleTranslation = trackerTitleNeedsTranslation(title) ? '<p class="tracker-title-translation" title="在线翻译会将标题和可用的登录邮箱发送给 MyMemory，失败时可使用本机翻译。译文仅缓存在本机" data-tracker-title-translation="' + escapeHtml(article.id) + '" aria-live="polite">正在自动翻译…</p>' : '';
       var abstractText = article.abstract || '';
       var sourceUrl = article.url || (article.doi ? 'https://doi.org/' + article.doi : '');
       var isRead = article.is_read === true;
