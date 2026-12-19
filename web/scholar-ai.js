@@ -99,7 +99,7 @@
         {role:'user',content:text}
       ]})
     });
-    if(!response.ok)throw Error(providers[id][0]+' 请求失败（'+response.status+'），请检查密钥所属地区、模型、额度与正文长度。');
+    if(!response.ok)throw await requestError(response);
     const choice=(await response.json()).choices?.[0];
     if(choice?.finish_reason!=='stop'||!choice.message?.content?.trim())throw Error('讲解未完整返回，请缩短正文或更换模型。');
     return choice.message.content.trim();
@@ -129,7 +129,7 @@
       if(provider==='gemini')body.contents[0].parts=[{text:prompt}];
     }
     const response=await fetch(url,{method:'POST',signal,redirect:'error',headers,body:JSON.stringify(body)});
-    if(!response.ok)throw Error(providers[provider][0]+' 请求失败（'+response.status+'），请检查模型、文件、密钥和额度。');
+    if(!response.ok)throw await requestError(response);
     const r=await response.json();
     let md;
     if(provider==='openai'&&r.status==='completed')md=r.output?.flatMap(x=>x.content||[]).filter(x=>x.type==='output_text').map(x=>x.text).join('\n');
@@ -138,5 +138,33 @@
     if(!md?.trim())throw Error('未收到完整讲解，请检查模型是否支持 PDF 或缩小文件。');
     return md.trim();
   }
-  window.scholarAI={providers,local,lecture,cloud,textProvider,textLecture,translate};
+  async function requestError(response){
+    const status=response.status;
+    const reasons={400:'请求参数不受支持，请核对模型名称和输入格式',401:'身份验证失败，请检查 API Key',402:'余额不足，请检查账户额度',403:'访问被拒绝，请检查模型权限和服务区域',404:'找不到模型或接口，请核对模型名称',408:'服务端等待超时',422:'请求参数与模型不兼容',429:'请求过于频繁或额度已用完，请检查用量'};
+    let reason=reasons[status]||(status>=500?'服务商暂时不可用，请稍后重试':'请求失败，请检查服务商配置');
+    try{
+      const {error}=await response.json();
+      const code=String(error?.code||error?.type||error?.status||'');
+      if(/insufficient_quota|insufficient_balance|arrearage/i.test(code))reason='余额或额度不足，请检查用量';
+      else if(/invalid_api_key|invalidapikey/i.test(code))reason=reasons[401];
+      else if(/model_not_found|modelnotfound/i.test(code))reason=reasons[404];
+    }catch{}
+    return Error('HTTP '+status+' · '+reason);
+  }
+  async function probe(id,model,key,signal){
+    const sample='Economic growth';
+    if(id==='4b'||id==='8b'){
+      const answer=await local('title',{model:id,text:sample},signal);
+      if(!/[一-鿿]/.test(answer.text||''))throw Error('本机模型未返回中文译名');
+      return;
+    }
+    if(!key)throw Error('请先填写 API Key');
+    try{await translate(id,model,key,sample,signal);}
+    catch(err){
+      if(err instanceof TypeError)throw Error('无法连接，请检查网络或浏览器跨域限制');
+      if(err instanceof SyntaxError)throw Error('服务返回格式异常');
+      throw err;
+    }
+  }
+  window.scholarAI={probe,providers,local,lecture,cloud,textProvider,textLecture,translate};
 })();

@@ -51,3 +51,31 @@ test('plain text bypasses local service and rejects truncated output',async()=>{
   const file=Object.assign(new Blob(['paper']),{name:'paper.md'});
   await assert.rejects(ai.textLecture('deepseek','model','key',file,'prompt',null,()=>{}),/未完整/);
 });
+
+test('probe never sends a blank key or exposes provider messages',async()=>{
+  let sent=0;
+  const ai=load(async()=>{
+    sent++;
+    return {ok:false,status:429,json:async()=>({error:{code:'insufficient_quota',message:'sensitive'}})};
+  });
+  await assert.rejects(ai.probe('kimi','model',''),/API Key/);
+  assert.equal(sent,0);
+  await assert.rejects(ai.probe('kimi','model','key'),e=>/429.*额度不足/.test(e.message)&&!e.message.includes('sensitive'));
+});
+for(const id of ['deepseek','kimi','qwen','gemini','openai','claude','4b','8b']){
+  test('fixed text probe '+id,async()=>{
+    const ai=load(async(url,opts)=>{
+      assert.match(opts.body,/Economic growth/);
+      assert.doesNotMatch(opts.body,/application\/pdf|secret/);
+      if(id.endsWith('b')){
+        assert.equal(new URL(url).hostname,'127.0.0.1');
+        assert.equal(opts.headers.Authorization,undefined);
+      }
+      const text='经济增长';
+      return {ok:true,json:async()=>({text,status:'completed',output:[{content:[{type:'output_text',text}]}],
+        stop_reason:'end_turn',content:[{type:'text',text}],choices:[{finish_reason:'stop',message:{content:text}}],
+        candidates:[{finishReason:'STOP',content:{parts:[{text}]}}]})};
+    });
+    await ai.probe(id,'model','secret');
+  });
+}

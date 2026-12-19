@@ -10,12 +10,17 @@ window.aiSettings=(()=>{
     #scholarSettings :is(select,input:not([type=checkbox]),button){font:inherit;padding:7px;border:1px solid #8886;border-radius:7px;background:Canvas;color:CanvasText}
     #scholarSettings :is(select,input:not([type=checkbox])){display:block;width:100%;box-sizing:border-box;margin:4px 0 10px}
     #scholarSettings button{cursor:pointer;padding:7px 14px}
+    #scholarSettings .probe{display:flex;align-items:center;gap:10px;padding-bottom:10px;margin:0 0 10px;border-bottom:1px solid #8884;font-size:13px}
+    #scholarSettings .probe button{flex:none;padding:4px 10px}
+    #scholarSettings .probe [data-result=ok]{color:light-dark(#10624e,#77dbb8)}
+    #scholarSettings .probe [data-result=error]{color:light-dark(#ab3624,#ffad9d)}
     #scholarSettings .save{background:#176659;color:white}
     #scholarSettings p{font-size:13px;margin:10px 0}
   </style>
   <h2 id="aiHeading">AI 设置</h2>
   <div class="pair"><label>论文讲解<select id="aiPaper"></select></label><label>标题翻译<select id="aiTitles"></select></label></div>
   <p>模型偏好保存在本设备。密钥只留在当前页面，刷新或切换账号后清除。</p>
+  <p>测试会翻译固定短语 Economic growth，不发送论文。云端测试可能产生少量费用，成功仅代表文本调用可用。</p>
   <div id="aiRows"></div>
   <label id="aiPermission"><input type="checkbox" id="aiAgree"> 允许本次会话自动将待译标题发送至所选 API，可能产生费用。</label>
   <p role="status" id="aiNotice"></p>
@@ -40,7 +45,59 @@ window.aiSettings=(()=>{
       paper.dispatchEvent(new Event('change'));
     }
   }
+  const resetProbes=[];
+  function addProbe(id,label){
+    const local=!ids.includes(id);
+    const bar=document.createElement('div');
+    bar.className='probe';
+    bar.innerHTML='<button type="button"></button><span role="status"></span>';
+    const [button,status]=bar.children;
+    const caption=local?label+' · 测试连接':'测试连接';
+    button.textContent=caption;
+    button.setAttribute('aria-label',label+' 测试连接');
+    let active;
+    function reset(){
+      active?.abort();
+      active=null;
+      status.textContent='';
+      button.textContent=caption;
+    }
+    resetProbes.push(reset);
+    if(!local){
+      by('model-'+id).oninput=reset;
+      by('secret-'+id).oninput=reset;
+    }
+    button.onclick=async()=>{
+      if(active){reset();return;}
+      const token=active=new AbortController();
+      const started=performance.now();
+      const timer=setTimeout(()=>token.abort(),local?90000:45000);
+      button.textContent='停止等待';
+      status.dataset.result='';
+      status.textContent='正在测试 '+label+'…';
+      try{
+        await ai.probe(id,local?id:by('model-'+id).value.trim()||ai.providers[id][1],
+          local?'':by('secret-'+id).value.trim()||key(id),token.signal);
+        if(active!==token)return;
+        status.dataset.result='ok';
+        status.textContent='连接成功';
+      }catch(err){
+        if(active!==token)return;
+        status.dataset.result='error';
+        status.textContent=token.signal.aborted?'等待超时，请检查服务或稍后重试':err.message;
+      }finally{
+        clearTimeout(timer);
+        if(active===token){
+          active=null;
+          button.textContent=caption;
+          status.textContent+=' · '+Math.round(performance.now()-started)+' ms';
+        }
+      }
+    };
+    by('aiRows').append(bar);
+  }
   function wipe(){
+    resetProbes.forEach(reset=>reset());
     keys={};enabled=false;
     dialog.querySelectorAll('input[type=password]').forEach(el=>el.value='');
     by('lectureKey').value='';
@@ -82,12 +139,16 @@ window.aiSettings=(()=>{
         row.innerHTML=`<label>${label}<input id="model-${id}" autocomplete="off"></label><label>密钥<input type="password" autocomplete="off" id="secret-${id}"></label>`;
         by('aiRows').append(row);
       }
+      addProbe(id,label);
     }
     for(const o of by('trackerAI').options)by('aiTitles').add(new Option(o.text,o.value));
     document.querySelectorAll('[data-ai-open]').forEach(b=>b.onclick=()=>open());
     by('aiTitles').onchange=permission;
     by('aiClose').onclick=()=>dialog.close();
-    dialog.onclose=()=>dialog.querySelectorAll('input[type=password]').forEach(el=>el.value='');
+    dialog.onclose=()=>{
+      resetProbes.forEach(reset=>reset());
+      dialog.querySelectorAll('input[type=password]').forEach(el=>el.value='');
+    };
     by('aiClear').onclick=()=>{wipe();apply();open();by('aiNotice').textContent='密钥已清除，云端 AI 标题翻译已暂停。';};
     by('aiApply').onclick=()=>{
       const title=by('aiTitles').value,models={},next={...keys};
