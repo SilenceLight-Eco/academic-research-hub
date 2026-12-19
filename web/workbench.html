@@ -419,6 +419,7 @@
             <article>
               <h2>导入论文</h2>
               <p>从摘要译文到逐图逐表解读，生成带原文定位的中文讲义。</p>
+              <button type="button" data-ai-open>AI 设置</button>
               <label>讲解服务 <select id="lectureProvider"><option value="local">本机 Qwen3</option><option value="deepseek">DeepSeek</option><option value="kimi">Kimi（国内）</option><option value="qwen">通义千问（北京）</option><option value="gemini">Google Gemini</option><option value="openai">OpenAI</option><option value="claude">Anthropic Claude</option></select></label>
               <label><span id="lectureFormat">论文 PDF · 最多 14 MB</span><input type="file" id="lectureFile" accept=".pdf,application/pdf"></label>
               <div id="lectureLocal">
@@ -648,7 +649,7 @@
               </div>
             </div>
             <div class="tracker-bulk-toolbar" role="group" aria-label="本页标题翻译">
-              <label>标题翻译 <select id="trackerAI"><option value="auto">在线优先 · MyMemory</option><option value="4b">仅本机 Qwen3 4B</option><option value="8b">仅本机 Qwen3 8B</option></select></label>
+              <button type="button" data-ai-open>AI 设置</button><label>标题翻译 <select id="trackerAI"><option value="auto">在线优先 · MyMemory</option><option value="4b">仅本机 Qwen3 4B</option><option value="8b">仅本机 Qwen3 8B</option></select></label>
               <button id="trackerTranslatePage" type="button" title="重新请求本页已展开的英文标题">一键重新翻译</button>
               <button id="trackerTranslateLocal" type="button" title="仅使用设备上的翻译模型，首次使用可能需要下载语言包">本机翻译</button>
               <span id="trackerTranslationProgress" role="status"></span>
@@ -1728,9 +1729,10 @@
 <script src="submission-deadlines.js?v=20261007-12"></script>
   <script src="attachment-bulk.js?v=20261215-01"></script>
   <script src="knowledge-images.js?v=20261215-01"></script>
-  <script src="scholar-ai.js?v=2"></script>
-  <script src="lecture.js?v=3"></script>
-  <script src="app.js?v=20261217-03"></script>
+  <script src="scholar-ai.js?v=3"></script>
+  <script src="ai-settings.js?v=1"></script>
+  <script src="lecture.js?v=4"></script>
+  <script src="app.js?v=20261217-05"></script>
   <script src="attachments.js?v=20261215-01"></script>
 </body>
 </html>

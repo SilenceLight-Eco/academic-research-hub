@@ -1040,6 +1040,7 @@
     if (previousReviewAccount !== (account && account.id)) {
       resetTranslationQueue();
       if (resetLecture) resetLecture();
+      if(window.aiSettings) window.aiSettings.account(account?.id);
       if (knowledgeImages) knowledgeImages.reset();
       state.variableSearchLocation = null; state.variableSearchOpenRequest++;
       $('#variableSearchLocationBar').hidden = true;
@@ -6783,6 +6784,9 @@
   }
 
   async function requestTitleTranslation(title) {
+    if (!['auto','4b','8b'].includes(trackerEngine)) {
+      return window.aiSettings.translate(trackerEngine,title);
+    }
     if (trackerEngine !== 'auto') {
       const answer=await window.scholarAI.local('title',{model:trackerEngine,text:title},AbortSignal.timeout(90000));
       if (!answer.text) throw translationError('本机未返回译文');
@@ -6864,7 +6868,7 @@
     batch.done++;
     if (!success) batch.failed++;
     var busy = batch.done < batch.total;
-    var label = batch.local || trackerEngine!=='auto' ? '本机翻译' : '重新翻译';
+    var label = batch.local || ['4b','8b'].includes(trackerEngine) ? '本机翻译' : '重新翻译';
     showTitleBatch(label + (busy ? '中 ' : '完成 ') + batch.done + '/' + batch.total +
       (batch.failed ? ' · ' + batch.failed + ' 条失败，已有译文已保留' : ''), busy);
     if (!busy) titleBatch = null;
@@ -6880,7 +6884,7 @@
       if (trackerTitleNeedsTranslation(title)) titles.add(title);
     });
     if (!titles.size) return showTitleBatch('本页没有需要翻译的英文标题', false);
-    if (local && trackerEngine!=='auto') local=false;
+    if (local && ['4b','8b'].includes(trackerEngine)) local=false;
     if (local && !window.Translator) return showTitleBatch('此浏览器不支持本机翻译，可使用一键重新翻译',false);
     var batch = titleBatch = {total:titles.size,done:0,failed:0,local:local};
     showTitleBatch(local ? '正在准备本机翻译…' : '正在重新翻译…',true);
@@ -8264,12 +8268,14 @@
       if (rankButton) { queryTrackerJournalRank(rankButton.dataset.trackerJournalRank, rankButton); return; }
       handleTrackerArticleAction(event);
     });
-    $('#trackerAI').value=trackerEngine;
-    $('#trackerAI').onchange=function(){
+    window.aiSettings.init(account?.id,trackerEngine,function(engine){
       resetTranslationQueue();
-      trackerEngine=this.value;
-      try { localStorage.setItem('tracker-title-engine',trackerEngine); } catch (_) {}
-      scheduleVisibleTrackerTitleTranslations();
+      trackerEngine=engine;
+      $('#trackerAI').value=engine;
+      if(!$('#panel-tracker')?.hidden && document.getElementById('trackerAI').getClientRects().length) scheduleVisibleTrackerTitleTranslations();
+    });
+    $('#trackerAI').onchange=function(){
+      if(!window.aiSettings.select(this.value)) this.value=trackerEngine;
     };
     $('#trackerTranslatePage').addEventListener('click', function(){translateTrackerPage(false);});
     $('#trackerTranslateLocal').addEventListener('click', function(){translateTrackerPage(true);});

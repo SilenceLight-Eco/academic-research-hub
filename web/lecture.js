@@ -12,7 +12,8 @@ window.initLecture = function(download) {
     get('File').accept=plain?'.pdf,.txt,.md':'.pdf,application/pdf';
     get('Cloud').hidden=local;get('Local').hidden=!local;
     get('Key').value='';get('Consent').checked=false;
-    get('Model').value=ai.providers[id][1];
+    get('Model').value=window.aiSettings.model(id);
+    get('Key').placeholder=window.aiSettings.key(id)?'已配置，留空使用本次会话密钥':'仅本次请求使用，请使用限额密钥';
     get('Vendor').textContent=ai.providers[id][0];
     say('');
   }
@@ -30,7 +31,7 @@ window.initLecture = function(download) {
   function reset(){
     task?.abort(); task=null; form.reset(); configure(); busy(false); say('');
   }
-  get('Clear').onclick=reset;
+  get('Clear').onclick=()=>{reset();window.aiSettings.restorePaper();};
   get('Cancel').onclick=()=>task?.abort();
   get('File').onchange=()=>{get('Consent').checked=false;say('');};
   const heading=()=>text.value.match(/^#\s+(.+)$/m)?.[1]?.trim()||'';
@@ -49,7 +50,7 @@ window.initLecture = function(download) {
   form.onsubmit=async e=>{
     e.preventDefault();
     if(task)return;
-    const file=get('File').files[0], key=get('Key').value.trim(), model=get('Model').value.trim();
+    const file=get('File').files[0], key=get('Key').value.trim()||window.aiSettings.key(get('Provider').value), model=get('Model').value.trim();
     const provider=get('Provider').value,local=provider==='local';
     if(!file)return say('请选择 PDF');
     if(!local&&(!key||!model||!get('Consent').checked))return say('请填写密钥、模型并确认发送。');
