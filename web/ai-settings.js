@@ -30,6 +30,37 @@ window.aiSettings=(()=>{
   let keys={},prefs={},storage,applyEngine,legacy='auto',enabled=false;
   const model=id=>prefs.models?.[id]||ai.providers[id][1];
   const key=id=>keys[id]||'';
+  const base=()=>prefs.base||'';
+  const draftBase=()=>by('customBase').value.trim();
+  const sameBase=()=>draftBase()===base();
+  function customFields(){
+    const box=document.createElement('div');
+    box.innerHTML=`<h3>自定义接口 · OpenAI 兼容</h3>
+      <label>地址预设<select id="customPreset">
+      <option value="">手动填写</option>
+      <option value="https://api.siliconflow.cn/v1">硅基流动（国内）</option>
+      <option value="https://openrouter.ai/api/v1">OpenRouter</option>
+      <option value="http://127.0.0.1:11434/v1">Ollama（本机）</option>
+      </select></label>
+      <label>Base URL<input type="url" id="customBase" autocomplete="off" placeholder="https://example.com/v1"></label>
+      <p>仅填写可信地址，不要在地址中加入密钥。自动补齐 /chat/completions。模型请填写服务商的模型 ID 或本机已安装的模型名。本机无鉴权时可留空密钥。</p>`;
+    by('aiRows').append(box);
+    const preset=by('customPreset'),input=by('customBase');
+    preset.onchange=()=>{
+      input.value=preset.value;
+      by('model-custom').value='';
+      input.dispatchEvent(new Event('input'));
+    };
+    input.oninput=()=>{
+      preset.value=input.value;
+      if(preset.selectedIndex<0)preset.selectedIndex=0;
+      const secret=by('secret-custom');
+      secret.value='';
+      secret.placeholder=sameBase()&&key('custom')?'已设置，留空保留':'API Key';
+      secret.dispatchEvent(new Event('input'));
+      if(by('aiTitles').value==='custom')by('aiAgree').checked=false;
+    };
+  }
   function persist(){
     try{localStorage.setItem(storage,JSON.stringify(prefs));return true;}catch{return false;}
   }
@@ -77,7 +108,7 @@ window.aiSettings=(()=>{
       status.textContent='正在测试 '+label+'…';
       try{
         await ai.probe(id,local?id:by('model-'+id).value.trim()||ai.providers[id][1],
-          local?'':by('secret-'+id).value.trim()||key(id),token.signal);
+          local?'':by('secret-'+id).value.trim()||(id==='custom'&&!sameBase()?'':key(id)),token.signal,draftBase());
         if(active!==token)return;
         status.dataset.result='ok';
         status.textContent='连接成功';
@@ -113,10 +144,13 @@ window.aiSettings=(()=>{
   }
   function permission(){
     by('aiPermission').hidden=!ids.includes(by('aiTitles').value);
-    by('aiAgree').checked=enabled&&prefs.title===by('aiTitles').value;
+    by('aiAgree').checked=enabled&&prefs.title===by('aiTitles').value&&(prefs.title!=='custom'||sameBase());
   }
   function open(title=prefs.title){
     by('aiPaper').value=prefs.paper||'4b';
+    by('customBase').value=base();
+    by('customPreset').value=base();
+    if(by('customPreset').selectedIndex<0)by('customPreset').selectedIndex=0;
     by('aiTitles').value=title;
     permission();
     by('aiNotice').textContent='';
@@ -134,6 +168,7 @@ window.aiSettings=(()=>{
       by('aiPaper').add(new Option(label,id));
       if(ids.includes(id)){
         by('trackerAI').add(new Option(label,id));
+        if(id==='custom')customFields();
         const row=document.createElement('div');
         row.className='pair';
         row.innerHTML=`<label>${label}<input id="model-${id}" autocomplete="off"></label><label>密钥<input type="password" autocomplete="off" id="secret-${id}"></label>`;
@@ -152,15 +187,23 @@ window.aiSettings=(()=>{
     by('aiClear').onclick=()=>{wipe();apply();open();by('aiNotice').textContent='密钥已清除，云端 AI 标题翻译已暂停。';};
     by('aiApply').onclick=()=>{
       const title=by('aiTitles').value,models={},next={...keys};
+      if(!sameBase())delete next.custom;
       for(const id of ids){
         models[id]=by('model-'+id).value.trim()||ai.providers[id][1];
         const value=by('secret-'+id).value.trim();
         if(value)next[id]=value;
       }
-      if(ids.includes(title)&&by('aiAgree').checked&&!next[title]){
+      try{
+        if(draftBase()||next.custom||title==='custom'||by('aiPaper').value==='custom'){
+          ai.customEndpoint(draftBase());
+          if(!models.custom)throw Error('请填写自定义模型名称');
+          if(title==='custom'&&by('aiAgree').checked)ai.validateCustom(draftBase(),models.custom,next.custom);
+        }
+      }catch(err){by('aiNotice').textContent=err.message;return;}
+      if(title!=='custom'&&ids.includes(title)&&by('aiAgree').checked&&!next[title]){
         by('aiNotice').textContent='请填写 '+ai.providers[title][0]+' 的密钥。';return;
       }
-      prefs={models,title,paper:by('aiPaper').value};
+      prefs={base:draftBase(),models,title,paper:by('aiPaper').value};
       enabled=ids.includes(title)&&by('aiAgree').checked;
       keys=next;
       if(!persist())alert('浏览器禁止保存偏好，本次页面仍可使用。');
@@ -173,7 +216,8 @@ window.aiSettings=(()=>{
     enabled=false;prefs.title=id;persist();applyEngine(id);return true;
   }
   function translate(id,title){
-    return ai.translate(id,model(id),enabled&&prefs.title===id?key(id):'',title,AbortSignal.timeout(90000));
+    if(!enabled||prefs.title!==id)return Promise.reject(Error('请在 AI 设置中启用标题翻译'));
+    return ai.translate(id,model(id),key(id),title,AbortSignal.timeout(90000),base());
   }
-  return {init,account,model,key,select,translate,restorePaper};
+  return {init,account,model,key,base,select,translate,restorePaper};
 })();

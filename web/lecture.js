@@ -14,7 +14,8 @@ window.initLecture = function(download) {
     get('Key').value='';get('Consent').checked=false;
     get('Model').value=window.aiSettings.model(id);
     get('Key').placeholder=window.aiSettings.key(id)?'已配置，留空使用本次会话密钥':'仅本次请求使用，请使用限额密钥';
-    get('Vendor').textContent=ai.providers[id][0];
+    get('Vendor').textContent=id==='custom'?(window.aiSettings.base()||'尚未配置的自定义接口'):ai.providers[id][0];
+    if(id==='custom'&&!window.aiSettings.key(id))get('Key').placeholder='本机无鉴权服务可留空';
     say('');
   }
   get('Provider').onchange=configure;
@@ -52,8 +53,13 @@ window.initLecture = function(download) {
     if(task)return;
     const file=get('File').files[0], key=get('Key').value.trim()||window.aiSettings.key(get('Provider').value), model=get('Model').value.trim();
     const provider=get('Provider').value,local=provider==='local';
-    if(!file)return say('请选择 PDF');
-    if(!local&&(!key||!model||!get('Consent').checked))return say('请填写密钥、模型并确认发送。');
+    const base=window.aiSettings.base();
+    if(provider==='custom'){
+      if(base&&get('Vendor').textContent!==base){configure();return say('接口地址已更改，请重新确认发送目标。');}
+      try{ai.validateCustom(base,model,key);}catch(err){return say(err.message+'，请检查 AI 设置。');}
+    }
+    if(!file)return say('请选择论文文件');
+    if(!local&&((!key&&provider!=='custom')||!model||!get('Consent').checked))return say('请检查模型、密钥并确认发送。');
     if(file.size>14*1024*1024)return say('请先将 PDF 压缩到 14 MB 以内。');
     if(text.value.trim()&&!confirm('生成成功后将替换当前讲解和题目，是否继续？'))return;
     const current=task=new AbortController();
@@ -63,7 +69,7 @@ window.initLecture = function(download) {
       let md;
       if(ai.textProvider(provider)){
         say('正在提取论文文字…');
-        md=await ai.textLecture(provider,model,key,file,get('Prompt').value,current.signal,say);
+        md=await ai.textLecture(provider,model,key,file,get('Prompt').value,current.signal,say,base);
       }else{
         if(!(await file.slice(0,1024).text()).includes('%PDF-'))throw Error('请选择有效的 PDF。');
         if(local)md=await ai.lecture(file,get('Size').value,get('Prompt').value,current.signal,say);

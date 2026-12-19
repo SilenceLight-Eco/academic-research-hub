@@ -2,7 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const source=require('node:fs').readFileSync(require.resolve('../web/scholar-ai.js'),'utf8');
 function load(fetch){
   const window={};
-  require('node:vm').runInNewContext(source,{window,fetch});
+  require('node:vm').runInNewContext(source,{window,fetch,URL});
   return window.scholarAI;
 }
 test('local PDF stays on loopback and preserves sections',async()=>{
@@ -79,3 +79,28 @@ for(const id of ['deepseek','kimi','qwen','gemini','openai','claude','4b','8b'])
     await ai.probe(id,'model','secret');
   });
 }
+
+test('custom URLs enforce HTTPS and normalize completion paths',()=>{
+  const ai=load();
+  for(const path of ['','/v1/','/v1/chat/completions/'])
+    assert.equal(ai.customEndpoint('https://example.org'+path).url,'https://example.org/v1/chat/completions');
+  for(const bad of ['http://example.org','https://x:y@example.org','https://example.org/?key=x','https://example.org/#x','file:///tmp/test'])
+    assert.throws(()=>ai.customEndpoint(bad));
+  assert.throws(()=>ai.validateCustom('https://example.org','model',''),/API Key/);
+});
+test('custom title, probe and lecture use the requested model without sending a key to local Ollama',async()=>{
+  const base='http://127.0.0.1:11434/v1';
+  let calls=0;
+  const ai=load(async(url,opts)=>{
+    assert.equal(url,base+'/chat/completions');
+    assert.equal(opts.headers.Authorization,undefined);
+    assert.equal(opts.redirect,'error');
+    assert.equal(JSON.parse(opts.body).model,'demo');
+    calls++;
+    return {ok:true,json:async()=>({choices:[{finish_reason:'stop',message:{content:'经济增长'}}]})};
+  });
+  await ai.probe('custom','demo','',null,base);
+  await ai.translate('custom','demo','','growth',null,base);
+  await ai.textLecture('custom','demo','',Object.assign(new Blob(['paper']),{name:'test.md'}),'prompt',null,()=>{},base);
+  assert.equal(calls,3);
+});
