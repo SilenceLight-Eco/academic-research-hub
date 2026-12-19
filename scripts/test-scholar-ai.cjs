@@ -104,3 +104,30 @@ test('custom title, probe and lecture use the requested model without sending a 
   await ai.textLecture('custom','demo','',Object.assign(new Blob(['paper']),{name:'test.md'}),'prompt',null,()=>{},base);
   assert.equal(calls,3);
 });
+
+test('custom model discovery normalizes paths, sorts and deduplicates IDs',async()=>{
+  const ai=load(async(url,opts)=>{
+    assert.equal(url,'https://example.org/api/v1/models');
+    assert.equal(opts.method,'GET');
+    assert.equal(opts.redirect,'error');
+    assert.equal(opts.credentials,'omit');
+    assert.equal(opts.headers.Authorization,'Bearer test');
+    return {ok:true,json:async()=>({data:[{id:'m10'},{id:'m2'},null,{id:' m2 '},{id:' '}]})};
+  });
+  assert.deepEqual(Array.from(await ai.listModels('https://example.org/api/v1/chat/completions','test')),['m2','m10']);
+});
+test('local model list does not require authorization and handles unsupported endpoints',async()=>{
+  const ai=load(async(url,opts)=>{
+    assert.equal(url,'http://127.0.0.1:11434/v1/models');
+    assert.equal(opts.headers.Authorization,undefined);
+    return {ok:false,status:404};
+  });
+  await assert.rejects(ai.listModels('http://127.0.0.1:11434',''),/models/);
+  await assert.rejects(ai.listModels('http://remote.example/v1','test'),/HTTPS/);
+});
+test('model discovery rejects empty and malformed responses',async()=>{
+  for(const body of [{data:[]},{data:[{}]},{}]){
+    const ai=load(async()=>({ok:true,json:async()=>body}));
+    await assert.rejects(ai.listModels('https://example.org',''),/模型/);
+  }
+});

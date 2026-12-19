@@ -75,6 +75,25 @@
     const path=url.pathname.replace(/\/+$/,'').replace(/\/chat\/completions$/,'');
     return {url:url.origin+(path||'/v1')+'/chat/completions',loopback};
   }
+  async function listModels(base,key,signal){
+    const endpoint=customEndpoint(base);
+    const url=endpoint.url.slice(0,-'chat/completions'.length)+'models';
+    let response;
+    try{
+      response=await fetch(url,{method:'GET',signal,credentials:'omit',redirect:'error',cache:'no-store',
+        headers:key?{Authorization:'Bearer '+key}:{}});
+    }catch(err){
+      if(signal.aborted)throw err;
+      throw Error('无法连接，请检查地址、网络和浏览器跨域权限');
+    }
+    if(response.status===404||response.status===405)throw Error('此接口未提供 /models，请核对地址');
+    if(!response.ok)throw await requestError(response);
+    const body=await response.json().catch(()=>null);
+    if(!Array.isArray(body?.data))throw Error('接口未返回兼容的模型列表');
+    const ids=body.data.map(item=>item?.id).filter(id=>typeof id==='string'&&id.trim()).map(id=>id.trim());
+    if(!ids.length)throw Error('未找到可用模型');
+    return [...new Set(ids)].sort((a,b)=>a.localeCompare(b,'en',{numeric:true}));
+  }
   function validateCustom(base,model,key){
     const endpoint=customEndpoint(base);
     if(!model?.trim())throw Error('请填写自定义模型名称');
@@ -184,5 +203,5 @@
       throw err;
     }
   }
-  window.scholarAI={customEndpoint,validateCustom,probe,providers,local,lecture,cloud,textProvider,textLecture,translate};
+  window.scholarAI={listModels,customEndpoint,validateCustom,probe,providers,local,lecture,cloud,textProvider,textLecture,translate};
 })();

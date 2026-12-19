@@ -43,7 +43,7 @@ window.aiSettings=(()=>{
       <option value="http://127.0.0.1:11434/v1">Ollama（本机）</option>
       </select></label>
       <label>Base URL<input type="url" id="customBase" autocomplete="off" placeholder="https://example.com/v1"></label>
-      <p>仅填写可信地址，不要在地址中加入密钥。自动补齐 /chat/completions。模型请填写服务商的模型 ID 或本机已安装的模型名。本机无鉴权时可留空密钥。</p>`;
+      <p>仅填写可信地址，不要在地址中加入密钥。自动补齐 /chat/completions。选择本机预设或填完预设密钥后自动获取模型。手填地址请点击获取，也可直接填写模型 ID。本机无鉴权时可留空密钥。</p>`;
     by('aiRows').append(box);
     const preset=by('customPreset'),input=by('customBase');
     preset.onchange=()=>{
@@ -60,6 +60,73 @@ window.aiSettings=(()=>{
       secret.dispatchEvent(new Event('input'));
       if(by('aiTitles').value==='custom')by('aiAgree').checked=false;
     };
+  }
+  function modelPicker(){
+    const panel=document.createElement('div');
+    panel.innerHTML=`<button type="button" id="fetchModels">获取模型</button>
+      <span role="status" id="modelStatus"></span>
+      <div hidden id="modelChoices" class="modelChoices"><label>搜索模型<input type="search" id="modelFilter" autocomplete="off"></label>
+      <label>可用模型<select id="modelList"></select></label></div>`;
+    by('aiRows').append(panel);
+    const button=by('fetchModels'),status=by('modelStatus'),choices=by('modelChoices');
+    const list=by('modelList'),filter=by('modelFilter'),model=by('model-custom');
+    const secret=by('secret-custom'),preset=by('customPreset');
+    const credential=()=>secret.value.trim()||(sameBase()?key('custom'):'');
+    let active,ids=[];
+    function reset(){
+      active?.abort();
+      active=null;
+      ids=[];
+      list.replaceChildren();
+      filter.value='';
+      choices.hidden=true;
+      button.textContent='获取模型';
+      status.textContent='';
+    }
+    function render(){
+      const query=filter.value.trim().toLowerCase();
+      const matches=ids.filter(id=>id.toLowerCase().includes(query));
+      list.replaceChildren(new Option(matches.length?'请选择模型':'没有匹配的模型',''),
+        ...matches.map(id=>new Option(id,id)));
+      if(matches.includes(model.value))list.value=model.value;
+      status.textContent='显示 '+matches.length+' / '+ids.length+' 个模型';
+    }
+    async function load(){
+      reset();
+      const base=draftBase(),token=active=new AbortController();
+      const timer=setTimeout(()=>token.abort(),15000);
+      button.textContent='取消获取';
+      status.textContent='正在读取模型列表…';
+      try{
+        const result=await ai.listModels(base,credential(),token.signal);
+        if(active!==token)return;
+        ids=result;
+        choices.hidden=false;
+        render();
+      }catch(err){
+        if(active===token)status.textContent=(token.signal.aborted?'获取超时':err.message)+'。可手动填写模型 ID。';
+      }finally{
+        clearTimeout(timer);
+        if(active===token){active=null;button.textContent='重新获取';}
+      }
+    }
+    resetProbes.push(reset);
+    button.onclick=()=>active?reset():load();
+    filter.oninput=render;
+    list.onchange=()=>{
+      if(!list.value)return;
+      model.value=list.value;
+      model.dispatchEvent(new Event('input'));
+    };
+    model.addEventListener('input',()=>{if(ids.length)list.value=ids.includes(model.value)?model.value:'';});
+    secret.addEventListener('input',reset);
+    secret.addEventListener('blur',event=>{
+      if([button,preset,by('customBase'),by('aiClose'),by('aiClear'),by('aiApply')].includes(event.relatedTarget))return;
+      if(preset.value&&secret.value.trim()&&dialog.open&&!active&&!ids.length)load();
+    });
+    preset.addEventListener('change',()=>{
+      if(preset.value&&ai.customEndpoint(preset.value).loopback)load();
+    });
   }
   function persist(){
     try{localStorage.setItem(storage,JSON.stringify(prefs));return true;}catch{return false;}
@@ -174,6 +241,7 @@ window.aiSettings=(()=>{
         row.innerHTML=`<label>${label}<input id="model-${id}" autocomplete="off"></label><label>密钥<input type="password" autocomplete="off" id="secret-${id}"></label>`;
         by('aiRows').append(row);
       }
+      if(id==='custom')modelPicker();
       addProbe(id,label);
     }
     for(const o of by('trackerAI').options)by('aiTitles').add(new Option(o.text,o.value));
@@ -181,6 +249,7 @@ window.aiSettings=(()=>{
     by('aiTitles').onchange=permission;
     by('aiClose').onclick=()=>dialog.close();
     dialog.onclose=()=>{
+      if(dialog.open)return;
       resetProbes.forEach(reset=>reset());
       dialog.querySelectorAll('input[type=password]').forEach(el=>el.value='');
     };
