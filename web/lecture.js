@@ -6,6 +6,10 @@ window.initLecture = function(download) {
   const ai=window.scholarAI;
   function configure(){
     const id=get('Provider').value, local=id==='local';
+    const plain=ai.textProvider(id);
+    get('Hint').hidden=!plain;
+    get('Format').textContent=plain?'论文 PDF / TXT / MD · 最多 14 MB':'论文 PDF · 最多 14 MB';
+    get('File').accept=plain?'.pdf,.txt,.md':'.pdf,application/pdf';
     get('Cloud').hidden=local;get('Local').hidden=!local;
     get('Key').value='';get('Consent').checked=false;
     get('Model').value=ai.providers[id][1];
@@ -55,18 +59,23 @@ window.initLecture = function(download) {
     busy(true);get('Key').value='';say('正在读取论文并生成讲解…');
     const timer=local?null:setTimeout(()=>current.abort(),240000);
     try{
-      if(!(await file.slice(0,1024).text()).includes('%PDF-'))throw Error('请选择有效的 PDF。');
       let md;
-      if(local)md=await ai.lecture(file,get('Size').value,get('Prompt').value,current.signal,say);
-      else {
-      const data=await new Promise((resolve,reject)=>{
-        const reader=new FileReader();
-        reader.onload=()=>resolve(reader.result.split(',')[1]);
-        reader.onerror=()=>reject(Error('无法读取文件。'));
-        reader.readAsDataURL(file);
-      });
-      if(current.signal.aborted)throw Error();
-      md=await ai.cloud(provider,model,key,data,get('Prompt').value,current.signal);
+      if(ai.textProvider(provider)){
+        say('正在提取论文文字…');
+        md=await ai.textLecture(provider,model,key,file,get('Prompt').value,current.signal,say);
+      }else{
+        if(!(await file.slice(0,1024).text()).includes('%PDF-'))throw Error('请选择有效的 PDF。');
+        if(local)md=await ai.lecture(file,get('Size').value,get('Prompt').value,current.signal,say);
+        else {
+          const data=await new Promise((resolve,reject)=>{
+            const reader=new FileReader();
+            reader.onload=()=>resolve(reader.result.split(',')[1]);
+            reader.onerror=()=>reject(Error('无法读取文件。'));
+            reader.readAsDataURL(file);
+          });
+          if(current.signal.aborted)throw Error();
+          md=await ai.cloud(provider,model,key,data,get('Prompt').value,current.signal);
+        }
       }
       if(task!==current||current.signal.aborted)throw Error();
       text.value=md;title.value=heading();

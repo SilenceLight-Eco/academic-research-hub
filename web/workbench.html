@@ -419,16 +419,16 @@
             <article>
               <h2>导入论文</h2>
               <p>从摘要译文到逐图逐表解读，生成带原文定位的中文讲义。</p>
-              <label>论文 PDF · 最多 14 MB<input type="file" id="lectureFile" accept=".pdf,application/pdf"></label>
-              <label>讲解服务 <select id="lectureProvider"><option value="local">本机 Qwen3</option><option value="gemini">Google Gemini</option><option value="openai">OpenAI</option><option value="claude">Anthropic Claude</option></select></label>
+              <label>讲解服务 <select id="lectureProvider"><option value="local">本机 Qwen3</option><option value="deepseek">DeepSeek</option><option value="kimi">Kimi（国内）</option><option value="qwen">通义千问（北京）</option><option value="gemini">Google Gemini</option><option value="openai">OpenAI</option><option value="claude">Anthropic Claude</option></select></label>
+              <label><span id="lectureFormat">论文 PDF · 最多 14 MB</span><input type="file" id="lectureFile" accept=".pdf,application/pdf"></label>
               <div id="lectureLocal">
                 <label>本地模型 <select id="lectureSize"><option value="8b">Qwen3 8B · 深度讲解</option><option value="4b" selected>Qwen3 4B · 轻量讲解</option></select></label>
                 <p>电脑上双击 Start-Scholar-AI.cmd 后使用。仅分析 PDF 文字，扫描件需先 OCR。不会自动转发至云端。</p>
                 <button type="button" id="lectureCheck">检测本机服务</button>
               </div>
               <div id="lectureCloud" hidden>
-                <label>API Key<input type="password" id="lectureKey" autocomplete="off" placeholder="仅本次请求使用，请使用限额密钥"></label>
-                <label>模型名称（需支持 PDF）<input id="lectureModel"></label>
+                <p id="lectureHint" hidden>PDF 需先启动 Start-Scholar-AI.cmd 提取正文，无需加载本机模型。也可直接选择 TXT 或 Markdown。仅发送文字，图片和扫描页请先做 OCR。</p><label>API Key<input type="password" id="lectureKey" autocomplete="off" placeholder="仅本次请求使用，请使用限额密钥"></label>
+                <label>模型名称<input id="lectureModel"></label>
                 <label><input type="checkbox" id="lectureConsent"> 同意将论文和讲解要求直接发送至 <span id="lectureVendor"></span>，可能产生 API 费用。</label>
               </div>
               <p>请勿上传保密稿件。文件与讲义不保存到工作台云端。</p>
@@ -1728,8 +1728,8 @@
 <script src="submission-deadlines.js?v=20261007-12"></script>
   <script src="attachment-bulk.js?v=20261215-01"></script>
   <script src="knowledge-images.js?v=20261215-01"></script>
-  <script src="scholar-ai.js?v=1"></script>
-  <script src="lecture.js?v=2"></script>
+  <script src="scholar-ai.js?v=2"></script>
+  <script src="lecture.js?v=3"></script>
   <script src="app.js?v=20261217-03"></script>
   <script src="attachments.js?v=20261215-01"></script>
 </body>

@@ -25,3 +25,29 @@ for(const [provider,host,response] of [
   });
   assert.equal(await ai.cloud(provider,'model','secret','samplePDF','prompt'),'OK');
 });
+
+for(const [id,host] of Object.entries({deepseek:'api.deepseek.com',kimi:'api.moonshot.cn',qwen:'dashscope.aliyuncs.com'})){
+  test(id+' sends only extracted text to selected provider',async()=>{
+    const calls=[];
+    const ai=load(async(url,opts)=>{
+      calls.push(new URL(url).hostname);
+      if(calls.length===1){
+        assert.ok(!opts.headers.Authorization);
+        return {ok:true,json:async()=>({pages:['page one'],missing:[]})};
+      }
+      assert.equal(opts.headers.Authorization,'Bearer secret');
+      assert.equal(JSON.parse(opts.body).messages[1].content,'page one');
+      return {ok:true,json:async()=>({choices:[{finish_reason:'stop',message:{content:'OK'}}]})};
+    });
+    assert.equal(await ai.textLecture(id,ai.providers[id][1],'secret',new Blob(['%PDF-']),'prompt',null,()=>{}),'OK');
+    assert.deepEqual(calls,['127.0.0.1',host]);
+  });
+}
+test('plain text bypasses local service and rejects truncated output',async()=>{
+  const ai=load(async url=>{
+    assert.equal(new URL(url).hostname,'api.deepseek.com');
+    return {ok:true,json:async()=>({choices:[{finish_reason:'length',message:{content:'partial'}}]})};
+  });
+  const file=Object.assign(new Blob(['paper']),{name:'paper.md'});
+  await assert.rejects(ai.textLecture('deepseek','model','key',file,'prompt',null,()=>{}),/未完整/);
+});
