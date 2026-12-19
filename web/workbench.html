@@ -420,9 +420,17 @@
               <h2>导入论文</h2>
               <p>从摘要译文到逐图逐表解读，生成带原文定位的中文讲义。</p>
               <label>论文 PDF · 最多 14 MB<input type="file" id="lectureFile" accept=".pdf,application/pdf"></label>
-              <label>Gemini API Key<input type="password" id="lectureKey" autocomplete="off" placeholder="仅本次请求使用"></label>
-              <label>模型名称<input id="lectureModel" value="gemini-2.5-flash"></label>
-              <label><input type="checkbox" id="lectureConsent"> 同意将全文和讲解要求发送给 Google Gemini，可能产生 API 费用。</label>
+              <label>讲解服务 <select id="lectureProvider"><option value="local">本机 Qwen3</option><option value="gemini">Google Gemini</option><option value="openai">OpenAI</option><option value="claude">Anthropic Claude</option></select></label>
+              <div id="lectureLocal">
+                <label>本地模型 <select id="lectureSize"><option value="8b">Qwen3 8B · 深度讲解</option><option value="4b" selected>Qwen3 4B · 轻量讲解</option></select></label>
+                <p>电脑上双击 Start-Scholar-AI.cmd 后使用。仅分析 PDF 文字，扫描件需先 OCR。不会自动转发至云端。</p>
+                <button type="button" id="lectureCheck">检测本机服务</button>
+              </div>
+              <div id="lectureCloud" hidden>
+                <label>API Key<input type="password" id="lectureKey" autocomplete="off" placeholder="仅本次请求使用，请使用限额密钥"></label>
+                <label>模型名称（需支持 PDF）<input id="lectureModel"></label>
+                <label><input type="checkbox" id="lectureConsent"> 同意将论文和讲解要求直接发送至 <span id="lectureVendor"></span>，可能产生 API 费用。</label>
+              </div>
               <p>请勿上传保密稿件。文件与讲义不保存到工作台云端。</p>
               <button type="submit" class="primary">生成讲解</button>
               <details><summary>查看讲解要求 · 无密钥时可复制到其他 AI</summary>
@@ -640,7 +648,7 @@
               </div>
             </div>
             <div class="tracker-bulk-toolbar" role="group" aria-label="本页标题翻译">
-              <span>本页标题</span>
+              <label>标题翻译 <select id="trackerAI"><option value="auto">在线优先 · MyMemory</option><option value="4b">仅本机 Qwen3 4B</option><option value="8b">仅本机 Qwen3 8B</option></select></label>
               <button id="trackerTranslatePage" type="button" title="重新请求本页已展开的英文标题">一键重新翻译</button>
               <button id="trackerTranslateLocal" type="button" title="仅使用设备上的翻译模型，首次使用可能需要下载语言包">本机翻译</button>
               <span id="trackerTranslationProgress" role="status"></span>
@@ -1720,8 +1728,9 @@
 <script src="submission-deadlines.js?v=20261007-12"></script>
   <script src="attachment-bulk.js?v=20261215-01"></script>
   <script src="knowledge-images.js?v=20261215-01"></script>
-  <script src="lecture.js?v=1"></script>
-  <script src="app.js?v=20261217-02"></script>
+  <script src="scholar-ai.js?v=1"></script>
+  <script src="lecture.js?v=2"></script>
+  <script src="app.js?v=20261217-03"></script>
   <script src="attachments.js?v=20261215-01"></script>
 </body>
 </html>
