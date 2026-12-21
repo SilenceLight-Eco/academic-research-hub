@@ -93,3 +93,67 @@ test('page action refreshes cached translations once each and preserves text on 
   assert.match(h.controls['#trackerTranslationProgress'].textContent,/2 条失败/);
   assert.equal(h.nodes[0].textContent,'市场准入与投资');
 });
+
+function connect(h,rpc,owner='A'){
+  vm.runInContext(require('node:fs').readFileSync(require.resolve('../web/title-sync.js'),'utf8'),h.ctx);
+  h.ctx.window.academicTitles=rpc;
+  h.ctx.resetTitleSync(owner);
+}
+test('cloud results restore both articles in one request without invoking a translator',async()=>{
+  let translations=0,reads=0;
+  const h=harness(async()=>{translations++;return ok()});
+  connect(h,async(owner,titles,rows)=>{
+    reads++;
+    assert.equal(owner,'A');assert.equal(rows.length,0);
+    return titles.map(title=>({title,translation:'已同步'}));
+  });
+  h.run(0);h.run(1);await h.flush();
+  assert.equal(reads,1);assert.equal(translations,0);
+  assert.equal(h.nodes[1].textContent,'已同步');
+});
+test('cloud miss saves once, second device reuses it, explicit retry replaces it',async()=>{
+  const data=new Map(),flags=[];
+  const rpc=async(owner,titles,rows,replace)=>{
+    for(const row of rows){flags.push(replace);data.set(row.title,row.translation);}
+    return titles.filter(t=>data.has(t)).map(title=>({title,translation:data.get(title)}));
+  };
+  const a=harness(ok);connect(a,rpc);a.run(0);await a.flush();
+  let calls=0;
+  const b=harness(()=>{calls++;return ok()});connect(b,rpc);b.run(0);await b.flush();
+  assert.equal(calls,0);
+  b.nodes[0].closest=()=>({});
+  await b.ctx.translateTrackerPage(false);await b.flush();
+  assert.deepEqual(flags,[false,true]);
+});
+test('blocked reads do not spend translation quota, failed writes can be retried',async()=>{
+  let calls=0,online=false;
+  const h=harness(()=>{calls++;return ok()});
+  connect(h,async(owner,titles,rows)=>{if(!online)throw Error('offline');return rows;});
+  h.run(0);await h.flush();assert.equal(calls,0);
+  await h.ctx.saveTrackerTitleTranslation('International trade costs','成本',true).catch(()=>{});
+  assert.equal(h.ctx.titleSync.dirty(),true);
+  online=true;await h.ctx.titleSync.retry();
+  assert.equal(h.ctx.titleSync.dirty(),false);
+});
+test('late read cannot populate another account or send a new translation',async()=>{
+  let deliver,calls=0;
+  const h=harness(()=>{calls++;return ok()});
+  connect(h,()=>new Promise(r=>deliver=r));h.run(0);
+  await new Promise(r=>setImmediate(r));
+  h.ctx.resetTranslationQueue();h.ctx.state.journalTracker={articles:[]};
+  h.ctx.$('#trackerArticles').replaceChildren=()=>{};
+  h.ctx.resetTitleSync('B');
+  deliver([{title:'International trade costs',translation:'上个账号'}]);await h.flush();
+  assert.equal(calls,0);assert.equal(Object.keys(h.ctx.trackerTitleTranslations).length,0);
+});
+test('legacy import requires confirmation, filters unrelated titles and never replaces',async()=>{
+  const h=harness(ok),writes=[];
+  connect(h,async(owner,titles,rows,replace)=>{writes.push({owner,titles,replace});return rows;});
+  h.ctx.localStorage={getItem:()=>JSON.stringify({'International trade costs':{text:'贸易成本'},'Other user article':{text:'无关'}})};
+  h.ctx.account={email:'demo@example.org'};h.ctx.toast=()=>{};
+  h.ctx.confirm=()=>false;
+  await h.ctx.importOldTitles();assert.equal(writes.length,0);
+  h.ctx.confirm=()=>true;
+  await h.ctx.importOldTitles();
+  assert.deepEqual(JSON.parse(JSON.stringify(writes)),[{owner:'A',titles:['International trade costs'],replace:false}]);
+});

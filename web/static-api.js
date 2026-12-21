@@ -19,6 +19,13 @@
       ? String(result.data.session.user.email || '')
       : '';
   };
+  window.academicTitles = async function(owner,titles,rows,replace){
+    const {data,error}=await client.rpc('tracker_translations_v1',{
+      p_owner:owner,p_titles:titles,p_rows:rows,p_replace:replace
+    });
+    if(error||!Array.isArray(data))throw Error('译文同步失败');
+    return data;
+  };
   window.academicVault = async function(owner,payload,signal){
     const session=(await client.auth.getSession()).data.session;
     if(!owner||session?.user?.id!==owner)throw Error('请重新登录工作台');

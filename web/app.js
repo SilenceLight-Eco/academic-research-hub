@@ -836,7 +836,7 @@
 
   function handleBeforeUnload(event) {
     rememberScroll();
-    if (!hasUnsavedChanges()) return;
+    if (!hasUnsavedChanges() && !(typeof titleSync!=='undefined' && titleSync?.dirty())) return;
     pendingExitFlush = true;
     exitFlushStarted = true;
     flushAutoSaveDrafts();
@@ -1055,6 +1055,7 @@
     account = user || null;
     if (previousReviewAccount !== (account && account.id)) {
       resetTranslationQueue();
+      resetTitleSync(account?.id);
       if (resetLecture) resetLecture();
       if(window.aiSettings) window.aiSettings.account(account?.id);
       if(window.academicPreferences){
@@ -6443,7 +6444,11 @@
   // ===== 文献追踪：期刊订阅、每日抓取结果与文献库互通 =====
   function journalTrackerRequest(payload) {
     if (typeof window.__academicJournalTracker !== 'function') return Promise.reject(new Error('文献追踪仅在已登录的浏览器云端版中可用'));
-    return window.__academicJournalTracker(payload || { action: 'list' });
+    const session=titleSync;
+    return window.__academicJournalTracker(payload || { action: 'list' }).then(result=>{
+      if(session!==titleSync)throw Error('账号已切换，请重新载入');
+      return result;
+    });
   }
 
   function setTrackerStatus(message, isError) {
@@ -6706,10 +6711,29 @@
   var trackerTitleTranslationFailedAt = Object.create(null);
 
   var trackerTitleTranslationRunning = false;
-  try {
-    var savedTitleTranslations = JSON.parse(localStorage.getItem(trackerTitleTranslationStorageKey) || '{}');
-    if (savedTitleTranslations && typeof savedTitleTranslations === 'object' && !Array.isArray(savedTitleTranslations)) trackerTitleTranslations = Object.assign(Object.create(null), savedTitleTranslations);
-  } catch (_) {}
+  var titleSync=null;
+  function resetTitleSync(owner){
+    if(titleSync){
+      titleSync.close();
+      state.journalTracker={subscriptions:[],articles:[],articleCount:0,refreshLogs:[]};
+      state.journalTrackerLoaded=false;
+      $('#trackerArticles').replaceChildren();
+    }
+    trackerTitleTranslations=Object.create(null);
+    titleSync=owner&&window.academicTitles?window.createTitleSync(owner,window.academicTitles,
+      (title,text)=>{
+        trackerTitleTranslations[title]={text};
+        delete trackerTitleTranslationFailedAt[title];
+        updateTranslation(title,text,false);
+      },count=>{
+        $('#trackerSyncRetry').hidden=!count;
+        $('#trackerSyncInfo').textContent=count?count+' 条译文未同步，请在关闭页面前重试':'';
+      }):null;
+    $('#trackerImportTitles').hidden=!titleSync;
+    $('#trackerImportTitles').disabled=false;
+    $('#trackerSyncRetry').hidden=true;
+    $('#trackerSyncInfo').textContent='';
+  }
 
   function trackerTitleNeedsTranslation(title) {
     var value = String(title || '').trim();
@@ -6759,35 +6783,46 @@
   }
 
   async function readTranslation(title) {
-    var db = await openTranslationCache();
-    if (!db) return null;
-    return new Promise(function(resolve) {
-      var req = db.transaction('titles').objectStore('titles').get(title);
-      req.onsuccess = function(){ resolve(req.result); };
-      req.onerror = function(){ resolve(null); };
-    }).catch(function(){return null;});
+    if(titleSync){
+      await titleSync.lookup(title,()=>trackerTitleTranslationQueue.filter(t=>!t.force).map(t=>t.title));
+      return trackerTitleTranslations[title];
+    }
+    return null;
   }
 
-  async function saveTrackerTitleTranslation(title, text) {
-    var entry = {title:title, text:text, savedAt:Date.now()};
-    trackerTitleTranslations[title] = entry;
-    var db = await openTranslationCache();
-    if (!db) return;
-    var store = db.transaction('titles','readwrite').objectStore('titles');
-    store.put(entry);
-    var count = store.count();
-    count.onsuccess = function() {
-      var excess = count.result - 10000;
-      if (excess <= 0) return;
-      var oldest = store.index('age').openCursor();
-      oldest.onsuccess = function(){
-        var cursor = oldest.result;
-        if (!cursor || excess <= 0) return;
-        cursor.delete();
-        delete trackerTitleTranslations[cursor.primaryKey];
-        if (--excess > 0) cursor.continue();
-      };
-    };
+  async function saveTrackerTitleTranslation(title,text,replace) {
+    trackerTitleTranslations[title]={text};
+    if(titleSync)await titleSync.save(title,text,replace);
+  }
+
+  async function importOldTitles(){
+    const session=titleSync;
+    if(!session)return;
+    const button=$('#trackerImportTitles');
+    button.disabled=true;
+    try{
+      const titles=new Set(state.journalTracker.articles.map(a=>String(a.title||'').trim()).filter(trackerTitleNeedsTranslation));
+      let old={};
+      try{old=JSON.parse(localStorage.getItem(trackerTitleTranslationStorageKey)||'{}')||{};}catch{}
+      const items=new Map();
+      function add(title,text){
+        if(titles.has(title)&&typeof text==='string'&&/[一-鿿]/.test(text)&&text.length<=4000&&new Blob([title]).size<=2000)
+          items.set(title,{title,translation:text});
+      }
+      for(const title of titles)add(title,old[title]?.text||old[title]);
+      const db=await openTranslationCache();
+      if(db)await new Promise((resolve,reject)=>{
+        const req=db.transaction('titles').objectStore('titles').getAll();
+        req.onsuccess=()=>{for(const entry of req.result)add(entry.title,entry.text);resolve();};
+        req.onerror=reject;
+      });
+      if(session!==titleSync)return;
+      if(!items.size){toast('本机没有与当前追踪文章匹配的旧译文');return;}
+      if(!confirm('本机旧缓存未区分账号。确认将与当前追踪文章匹配的 '+items.size+' 条译文补入 '+account.email+' 的云端？已有译文不会被覆盖。'))return;
+      const total=await session.importRows([...items.values()]);
+      if(session===titleSync)toast('已核对 '+total+' 条译文，保留了云端已有内容');
+    }catch{if(session===titleSync)toast('导入未完成，原缓存已保留，可重新导入');}
+    finally{if(session===titleSync)button.disabled=false;}
   }
 
   function decodeTrackerTranslationEntities(value) {
@@ -6929,7 +6964,7 @@
       var text = await translateOffline(task.title,true).catch(function(){return '';});
       if (batch !== titleBatch) return;
       delete trackerTitleTranslationQueued[task.title];
-      if (text) saveTrackerTitleTranslation(task.title,text).catch(function(){});
+      if (text) saveTrackerTitleTranslation(task.title,text,true).catch(function(){});
       var previous = trackerTitleTranslations[task.title]?.text;
       updateTranslation(task.title,text || previous || '本机翻译失败，请检查语言包',!text && !previous);
       completeBatchTitle(batch,Boolean(text));
@@ -6943,7 +6978,7 @@
     var pending=false, delay=450, success=false;
     try {
       if (trackerTitleTranslationQueued[title] !== task) { delay=0; return; }
-      var cached = !task.force && !task.attempt && await readTranslation(title);
+      var cached = !task.force && !task.attempt && (trackerTitleTranslations[title]||await readTranslation(title));
       if (trackerTitleTranslationQueued[title] !== task) return;
       var text = cached?.text || (!task.force && trackerTitleTranslations[title]?.text);
       if (text) {
@@ -6963,7 +6998,7 @@
       if (trackerTitleTranslationQueued[title] !== task) return;
       success=true;
       delete trackerTitleTranslationFailedAt[title];
-      saveTrackerTitleTranslation(title,text).catch(function(){});
+      saveTrackerTitleTranslation(title,text,task.force).catch(function(){});
       updateTranslation(title,text,false);
     } catch (err) {
       if (trackerTitleTranslationQueued[title] !== task) return;
@@ -6978,6 +7013,7 @@
         },1000*Math.pow(2,task.attempt));
       } else {
         var message=err.message;
+        if(titleSync&&message.includes('未能读取云端译文'))$('#trackerSyncRetry').hidden=false;
         var until=translationPause?.until || 0;
         if (until>Date.now()) message+='（'+new Date(until).toLocaleTimeString()+' 后可重试）';
         trackerTitleTranslationFailedAt[title]={message:message,until:Math.max(Date.now()+30000,until)};
@@ -8299,6 +8335,15 @@
     });
     $('#trackerAI').onchange=function(){
       if(!window.aiSettings.select(this.value)) this.value=trackerEngine;
+    };
+    $('#trackerImportTitles').onclick=importOldTitles;
+    $('#trackerSyncRetry').onclick=async function(){
+      const session=titleSync;
+      if(!session)return;
+      await session.retry().catch(()=>{});
+      if(session!==titleSync)return;
+      trackerTitleTranslationFailedAt=Object.create(null);
+      scheduleVisibleTrackerTitleTranslations();
     };
     $('#trackerTranslatePage').addEventListener('click', function(){translateTrackerPage(false);});
     $('#trackerTranslateLocal').addEventListener('click', function(){translateTrackerPage(true);});
@@ -14596,6 +14641,7 @@
       setGlobalSaveState('离线 · 修改暂存本机，联网后重试', 'offline');
     });
     window.addEventListener('online', function () {
+      if(titleSync && !$('#trackerSyncRetry').hidden)$('#trackerSyncRetry').click();
       if (activeWorkspaceConflict) return;
       setGlobalSaveState('网络已恢复 · 正在重试同步…', 'saving');
       Object.keys(autoSaveSlots).forEach(function (key) {

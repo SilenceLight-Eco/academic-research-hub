@@ -652,6 +652,9 @@
               <button type="button" data-ai-open>AI 设置</button><label>标题翻译 <select id="trackerAI"><option value="auto">在线优先 · MyMemory</option><option value="4b">仅本机 Qwen3 4B</option><option value="8b">仅本机 Qwen3 8B</option></select></label>
               <button id="trackerTranslatePage" type="button" title="重新请求本页已展开的英文标题">一键重新翻译</button>
               <button id="trackerTranslateLocal" type="button" title="仅使用设备上的翻译模型，首次使用可能需要下载语言包">本机翻译</button>
+              <button type="button" id="trackerImportTitles" hidden>导入本机译文</button>
+              <button type="button" id="trackerSyncRetry" hidden>重试译文同步</button>
+              <span id="trackerSyncInfo" role="status"></span>
               <span id="trackerTranslationProgress" role="status"></span>
             </div>
             <div class="tracker-bulk-toolbar" aria-label="批量加入文献库">
@@ -1724,7 +1727,7 @@
 <script src="r2-attachments.js?v=20261215-01"></script>
 <script src="sync-network.js?v=20261215-01"></script>
 <script src="research-tools.js?v=20261215-01"></script>
-<script src="static-api.js?v=20261221-01"></script>
+<script src="static-api.js?v=20261221-02"></script>
 <script src="reference-export.js?v=20260927-01"></script>
 <script src="submission-deadlines.js?v=20261007-12"></script>
   <script src="attachment-bulk.js?v=20261215-01"></script>
@@ -1732,7 +1735,8 @@
   <script src="scholar-ai.js?v=7"></script>
   <script src="ai-settings.js?v=6"></script>
   <script src="lecture.js?v=6"></script>
-  <script src="app.js?v=20261221-01"></script>
+  <script src="title-sync.js?v=1"></script>
+  <script src="app.js?v=20261221-02"></script>
   <script src="attachments.js?v=20261215-01"></script>
 </body>
 </html>
