@@ -516,6 +516,14 @@
     return next;
   }
 
+  function enqueueCloudDraft(slot, owner, operation) {
+    slot.cloudQueue = (slot.cloudQueue || Promise.resolve()).then(async function () {
+      if (account?.id === owner) await operation();
+    }).catch(function () {
+      if (account?.id === owner) setGlobalSaveState(slot.dirty ? '云端草稿暂存失败，请保持页面打开并立即保存' : '正文已保存，云端草稿清理失败', 'error');
+    });
+  }
+
   function persistAutoSaveDraft(key, slot) {
     var draftAccount = autoSaveDraftAccountKey();
     slot.draftUpdatedAt = Math.max(Date.now(), (slot.draftUpdatedAt || 0) + 1);
@@ -527,8 +535,23 @@
       account: draftAccount,
       key: key,
       payload: JSON.parse(JSON.stringify(slot.payload)),
-      updatedAt: slot.draftUpdatedAt
+      updatedAt: slot.draftUpdatedAt,
+      owner: account?.id
     };
+    clearTimeout(slot.cloudTimer);
+    if (record.owner && window.cloudDrafts && persistForAutoSaveKey(key)) {
+      slot.cloudTimer = setTimeout(function () {
+        enqueueCloudDraft(slot, record.owner, async function () {
+          if (!slot.dirty || slot.draftUpdatedAt !== record.updatedAt) return;
+          var path = await window.cloudDrafts.put(record.owner, record);
+          var previous = slot.cloudPath;
+          slot.cloudPath = path;
+          slot.cloudTime = record.updatedAt;
+          await removeSyncedAutoSaveDraft(record.account, key, record.updatedAt);
+          if (previous) await window.cloudDrafts.remove(record.owner, previous);
+        });
+      }, 1600);
+    }
     return queueAutoSaveDraftDbOperation(function (db) {
       return new Promise(function (resolve, reject) {
         var tx = db.transaction('pending', 'readwrite');
@@ -598,22 +621,38 @@
 
   function restoreAutoSaveDrafts() {
     var draftAccount = autoSaveDraftAccountKey();
-    if (autoSaveDraftRestoring || autoSaveDraftRestoreAccount === draftAccount) return Promise.resolve();
-    autoSaveDraftRestoring = true;
-    return listAutoSaveDrafts(draftAccount).then(function (records) {
+    if (autoSaveDraftRestoring === draftAccount || autoSaveDraftRestoreAccount === draftAccount) return Promise.resolve();
+    autoSaveDraftRestoring = draftAccount;
+    var owner = account?.id;
+    var cloud = owner && window.cloudDrafts ? window.cloudDrafts.list(owner).catch(function () { return {records:[], partial:true}; }) : {records:[]};
+    return Promise.all([listAutoSaveDrafts(draftAccount).catch(function () { return null; }), cloud]).then(function (results) {
+      if (account?.id !== owner) return;
+      if (!results[0] || results[1].partial) setGlobalSaveState('部分草稿读取失败，请联网后刷新重试', 'error');
+      var records = results[1].records.concat((results[0] || []).filter(function (r) { return !r.owner || r.owner === owner; }));
       if (autoSaveDraftAccountKey() !== draftAccount) return;
-      records.sort(function (a, b) { return Number(a.updatedAt) - Number(b.updatedAt); });
+      records.sort(function (a, b) { return Number(b.updatedAt) - Number(a.updatedAt); });
+      var reviewed = new Set();
       var restored = 0;
       var restoredKeys = [];
       records.forEach(function (record) {
         var persist = persistForAutoSaveKey(String(record.key));
         var existing = autoSaveSlots[record.key];
-        if (!persist || !record.payload || (existing && existing.dirty)) {
-          if (existing && existing.dirty) persistAutoSaveDraft(record.key, existing);
+        if (!persist || !record.payload || (existing && (existing.dirty || existing.draftUpdatedAt >= record.updatedAt))) {
+          return;
+        }
+        if (reviewed.has(record.key)) return;
+        reviewed.add(record.key);
+        if (owner) {
+          var preview = Object.values(record.payload).filter(function (x) { return typeof x === 'string' && x; }).join(' · ').slice(0,180);
+          if (!window.confirm('发现' + (record.path ? '云端' : '本机') + '草稿 · ' + new Date(record.updatedAt).toLocaleString() + '\n' + preview + '\n是否恢复并覆盖对应正文？取消将保留草稿。')) return;
+        }
+        if (account?.id !== owner) {
           return;
         }
         var slot = existing || { revision: 0, timer: null, inFlight: 0, dirty: false, retryAttempt: 0 };
         slot.revision += 1;
+        slot.cloudPath = record.path;
+        slot.cloudTime = record.updatedAt;
         slot.payload = record.payload;
         slot.persist = persist;
         slot.dirty = true;
@@ -636,7 +675,7 @@
       }
     }).catch(function () {
       setGlobalSaveState('无法读取本机待同步草稿 · 云端数据仍可正常使用', 'error');
-    }).then(function () { autoSaveDraftRestoring = false; });
+    }).then(function () { if (autoSaveDraftRestoring === draftAccount) autoSaveDraftRestoring = false; });
   }
 
   function setGlobalSaveState(text, status) {
@@ -730,13 +769,24 @@
     var syncedDraftAt = activeSlot && activeSlot.draftRevisionTimes && activeSlot.draftRevisionTimes[revision] || 0;
     if (activeSlot) activeSlot.inFlight = (activeSlot.inFlight || 0) + 1;
     setGlobalSaveState('保存中…', 'saving');
-    autoSaveChain = autoSaveChain.catch(function () {}).then(function () { return persist(payload, automatic); }).then(function () {
+    autoSaveChain = autoSaveChain.catch(function () {}).then(function () {
+      if ((account && account.id) !== saveAccount) throw Error('账号已切换');
+      return persist(payload, automatic);
+    }).then(function () {
       autoSaveRunning = Math.max(0, autoSaveRunning - 1);
       if ((account && account.id) !== saveAccount) { if (activeSlot) activeSlot.inFlight = Math.max(0, activeSlot.inFlight - 1); return; }
       var slot = autoSaveSlots[key];
       if (slot) {
         slot.inFlight = Math.max(0, (slot.inFlight || 0) - 1);
         if (slot.revision === revision) { slot.dirty = false; slot.retryAttempt = 0; }
+      }
+      if (saveAccount && activeSlot && syncedDraftAt && window.cloudDrafts) {
+        enqueueCloudDraft(activeSlot, saveAccount, async function () {
+          if (activeSlot.cloudPath && activeSlot.cloudTime <= syncedDraftAt) {
+            await window.cloudDrafts.remove(saveAccount, activeSlot.cloudPath);
+            activeSlot.cloudPath = null;
+          }
+        });
       }
       if (syncedDraftAt) removeSyncedAutoSaveDraft(draftAccount, key, syncedDraftAt);
       if (slot && slot.revision === revision && !hasPendingAutoSave() && !hasUnsavedChanges()) {
@@ -1054,6 +1104,10 @@
     var previousReviewAccount = account && account.id;
     account = user || null;
     if (previousReviewAccount !== (account && account.id)) {
+      Object.values(autoSaveSlots).forEach(function (slot) {
+        clearTimeout(slot.timer); clearTimeout(slot.draftTimer); clearTimeout(slot.cloudTimer);
+      });
+      autoSaveSlots = {};
       resetTranslationQueue();
       resetTitleSync(account?.id);
       if (resetLecture) resetLecture();

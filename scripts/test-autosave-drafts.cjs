@@ -149,3 +149,65 @@ test('a pending draft restores and starts its module persistence function', asyn
   assert.equal(context.calls.length, 1);
   assert.equal(context.calls[0][0], 'variable:v1');
 });
+
+function cloudContext() {
+  const c = makeContext('researcher@example.com');
+  c.account.id = 'owner';
+  c.setTimeout = fn => { c.fire = fn; };
+  c.window.cloudDrafts = { put: async () => 'path', list: async () => ({records:[]}) };
+  return c;
+}
+
+for (const mode of ['online','offline','switch']) {
+  test('cloud draft temporary recovery - ' + mode, async () => {
+    const c = cloudContext();
+    const slot = {revision:1, dirty:true, payload:{name:'Example'}};
+    let calls = 0;
+    c.window.cloudDrafts.put = async () => {
+      calls++;
+      if (mode === 'offline') throw Error('offline');
+      return 'path';
+    };
+    await c.persistAutoSaveDraft('variable:v', slot);
+    if (mode === 'switch') c.account.id = 'other';
+    c.fire();
+    await slot.cloudQueue;
+    assert.equal(calls, mode === 'switch' ? 0 : 1);
+    assert.equal((await c.listAutoSaveDrafts(c.account.email)).length, mode === 'online' ? 0 : 1);
+  });
+}
+
+test('cloud recovery requires confirmation and selects the newest version', async () => {
+  for (const accepted of [false,true]) {
+    const c = cloudContext();
+    c.window.cloudDrafts.list = async () => ({records:[1,2].map(updatedAt => ({
+      key:'variable:v', updatedAt, payload:{name:'version'+updatedAt}, path:'draft'+updatedAt
+    }))});
+    c.window.confirm = () => accepted;
+    await c.restoreAutoSaveDrafts();
+    assert.equal(c.calls.length, accepted ? 1 : 0);
+    if (accepted) assert.equal(c.calls[0][2].name,'version2');
+  }
+});
+
+test('private draft storage rejects mismatched sessions and unrelated paths', async () => {
+  const context = {window:{}, crypto:require('node:crypto'), Blob};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../web/cloud-drafts.js'),'utf8'),context);
+  const files = new Map();
+  const store = context.window.createDraftStore({
+    auth:{getSession:async()=>({data:{session:{user:{id:'owner'}}}})},
+    storage:{from:()=>({
+      upload:async(path,blob)=>{files.set(path,blob);return {};},
+      list:async()=>({data:[...files.keys()].map(path=>({name:path.split('/').pop()}))}),
+      download:async path=>({data:files.get(path)}),
+      remove:async([path])=>{files.delete(path);return {};}
+    })}
+  });
+  await assert.rejects(store.list('other'));
+  const key = await store.put('owner',{key:'variable:v',updatedAt:123});
+  assert.equal((await store.list('owner')).records[0].path,key);
+  await store.remove('owner','owner/unrelated');
+  assert.equal(files.size,1);
+  await store.remove('owner',key);
+  assert.equal(files.size,0);
+});
