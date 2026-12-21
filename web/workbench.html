@@ -8,7 +8,7 @@
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#174e4a">
-  <link rel="stylesheet" href="style.css?v=20261215-01">
+  <link rel="stylesheet" href="style.css?v=20261221-06">
   <link rel="stylesheet" href="mobile-layout.css?v=20261215-02">
   <style>.sidebar-nav .retired-content{display:none!important}</style>
 </head>
@@ -1709,7 +1709,7 @@
     <button class="auth-close" id="versionHistoryClose" type="button" aria-label="关闭">×</button>
     <h2 id="versionHistoryTitle">版本记录</h2>
     <p class="auth-desc">自动保存的旧版本保留在这里，每篇内容最多保留 10 个版本；恢复时当前内容也会先进入历史记录。</p>
-    <div class="version-history-layout"><div class="version-history-list" id="versionHistoryList"></div><article class="version-history-preview"><div id="versionHistoryTime"></div><h3 id="versionHistoryPreviewTitle">选择一个版本</h3><pre id="versionHistoryContent"></pre></article></div>
+    <div class="version-history-layout"><div class="version-history-list" id="versionHistoryList"></div><article class="version-history-preview"><div id="versionHistoryTime"></div><h3 id="versionHistoryPreviewTitle">选择一个版本</h3><div class="history-modes"><button type="button" id="historyCompare" aria-pressed="true">对比当前内容</button><button type="button" id="historyOriginal" aria-pressed="false">查看原版</button></div><section id="historyChanges" aria-live="polite"></section><pre hidden id="versionHistoryContent"></pre></article></div>
     <button class="btn-primary" id="versionHistoryRestore" type="button" disabled>恢复所选版本</button>
   </section>
 </div>
@@ -1731,9 +1731,9 @@
 <script src="r2-attachments.js?v=20261215-01"></script>
 <script src="sync-network.js?v=20261215-01"></script>
 <script src="research-tools.js?v=20261215-01"></script>
-<script src="cloud-drafts.js?v=20261221-05"></script>
-<script src="storage-panel.js?v=20261221-05"></script>
-<script src="static-api.js?v=20261221-05"></script>
+<script src="cloud-drafts.js?v=20261221-06"></script>
+<script src="storage-panel.js?v=20261221-06"></script>
+<script src="static-api.js?v=20261221-06"></script>
 <script src="reference-export.js?v=20260927-01"></script>
 <script src="submission-deadlines.js?v=20261007-12"></script>
   <script src="attachment-bulk.js?v=20261215-01"></script>
@@ -1742,7 +1742,9 @@
   <script src="ai-settings.js?v=6"></script>
   <script src="lecture.js?v=6"></script>
   <script src="title-sync.js?v=1"></script>
-  <script src="app.js?v=20261221-05"></script>
+  <script src="vendor/diff-9.0.0.min.js"></script>
+  <script src="history-diff.js?v=20261221-06"></script>
+  <script src="app.js?v=20261221-06"></script>
   <script src="attachments.js?v=20261215-01"></script>
 </body>
 </html>

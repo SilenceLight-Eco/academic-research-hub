@@ -8477,6 +8477,8 @@
     window.addEventListener('academic-workspace-conflict', function (event) { showWorkspaceConflict(event.detail); });
     $('#versionHistoryClose').addEventListener('click', closeVersionHistory);
     $('#versionHistoryBackdrop').addEventListener('click', closeVersionHistory);
+    $('#historyCompare').addEventListener('click', function () { showHistoryChanges(true); });
+    $('#historyOriginal').addEventListener('click', function () { showHistoryChanges(false); });
     $('#versionHistoryList').addEventListener('click', function (event) { var entry = event.target.closest('[data-version-index]'); if (entry) renderVersionHistory(Number(entry.dataset.versionIndex)); });
     $('#versionHistoryRestore').addEventListener('click', restoreSelectedVersion);
     $('#authClose').addEventListener('click', closeAuth);
@@ -13162,7 +13164,7 @@
     var item = type === 'variable' ? (state.variableTrashOpen ? null : activeVariable()) : type === 'note' ? activeNoteStudio() : type === 'prompt' ? activePrompt() : ((state.knowledgeBase && state.knowledgeBase.docs) || []).filter(function (doc) { return String(doc.id) === String(state.kbDocId); })[0];
     if (!item) { toast('请先选择要查看的内容'); return; }
     if (!Array.isArray(item.versions) || !item.versions.length) { toast('此内容还没有旧版本；修改并自动保存后会开始记录'); return; }
-    activeVersionHistory = { type: type, id: item.id, index: 0 };
+    activeVersionHistory = { type: type, id: item.id, index: 0, versions: item.versions.slice(), compare: true };
     var title = type === 'variable' ? '变量版本记录' : type === 'note' ? '笔记版本记录' : type === 'prompt' ? '提示词版本记录' : '文档版本记录';
     $('#versionHistoryTitle').textContent = title + ' · ' + (item.title || item.name || '未命名');
     $('#versionHistoryList').innerHTML = item.versions.map(function (version, index) { return '<button type="button" class="version-history-entry' + (index === 0 ? ' is-active' : '') + '" data-version-index="' + index + '">版本 ' + (item.versions.length - index) + '<span>' + escapeHtml(formatVersionTimestamp(version.savedAt)) + '</span></button>'; }).join('');
@@ -13188,10 +13190,28 @@
     return lines.join('\n').trim();
   }
 
+  function showHistoryChanges(compare) {
+    var history = activeVersionHistory;
+    if (!history || history.busy) return;
+    history.compare = compare;
+    $('#historyCompare').setAttribute('aria-pressed', String(compare));
+    $('#historyOriginal').setAttribute('aria-pressed', String(!compare));
+    $('#historyChanges').hidden = !compare;
+    $('#versionHistoryContent').hidden = compare;
+    if (compare) {
+      var slot = autoSaveSlots[history.type + ':' + history.id];
+      var current = versionHistoryItem(history.type, history.id);
+      if (slot && slot.dirty) current = Object.assign({}, current, slot.payload);
+      window.historyDiff.render($('#historyChanges'), history.type, current || {}, history.selected,
+        normalizedVariableMeasureReferences, state.knowledgeBase?.folders || []);
+    }
+    $('#versionHistoryContent').scrollTop = 0;
+    $('#versionHistoryTime').parentElement.scrollTop = 0;
+  }
+
   function renderVersionHistory(index) {
-    if (!activeVersionHistory) return;
-    var item = versionHistoryItem(activeVersionHistory.type, activeVersionHistory.id);
-    var versions = item && Array.isArray(item.versions) ? item.versions : [];
+    if (!activeVersionHistory || activeVersionHistory.busy) return;
+    var versions = activeVersionHistory.versions;
     var version = versions[index];
     if (!version) return;
     activeVersionHistory.index = index;
@@ -13200,6 +13220,7 @@
     $('#versionHistoryTime').textContent = formatVersionTimestamp(version.savedAt);
     $('#versionHistoryPreviewTitle').textContent = version.title || version.name || '未命名';
     $('#versionHistoryContent').textContent = activeVersionHistory.type === 'variable' ? variableVersionPreview(version) : activeVersionHistory.type === 'note' ? version.markdown || '' : activeVersionHistory.type === 'prompt' ? version.body || '' : version.content || '';
+    showHistoryChanges(activeVersionHistory.compare);
     $('#versionHistoryRestore').disabled = false;
   }
 

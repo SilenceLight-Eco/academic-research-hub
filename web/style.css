@@ -7682,3 +7682,14 @@ body:has(.read-task:not([hidden])) .pomo-timer { bottom: 152px; }
 @media(max-width:700px){.replication-github-source{grid-template-columns:minmax(0,1fr)}.replication-github-manual{align-items:stretch;flex-direction:column}}
 
 .tracker-keyword-form{padding-top:14px;margin-top:14px;border-top:1px solid var(--hairline)}
+
+.history-modes { display:flex; gap:6px; margin:10px 0; flex-wrap:wrap; }
+.history-modes button { font:inherit; font-size:12px; color:var(--text-secondary); background:transparent; border:1px solid var(--card-border); border-radius:6px; padding:6px 10px; cursor:pointer; }
+.history-modes button[aria-pressed="true"] { color:var(--accent); border-color:var(--accent); background:var(--accent-dim); }
+#historyChanges { font-size:13px; line-height:1.8; color:var(--text-secondary); overflow-wrap:anywhere; }
+#historyChanges section { border-top:1px solid var(--card-border); margin-top:10px; padding-top:8px; }
+#historyChanges section div { white-space:pre-wrap; }
+#historyChanges strong { color:var(--accent); font-size:12px; }
+#historyChanges del { color:#932929; background:#ffe3e3; text-decoration:line-through; }
+#historyChanges ins { color:#105f3b; background:#d5f7e5; text-decoration:underline; }
+#historyChanges p :is(del,ins) { padding:2px 5px; border-radius:4px; margin-right:4px; }
