@@ -7693,3 +7693,7 @@ body:has(.read-task:not([hidden])) .pomo-timer { bottom: 152px; }
 #historyChanges del { color:#932929; background:#ffe3e3; text-decoration:line-through; }
 #historyChanges ins { color:#105f3b; background:#d5f7e5; text-decoration:underline; }
 #historyChanges p :is(del,ins) { padding:2px 5px; border-radius:4px; margin-right:4px; }
+
+#historyChanges label { display:flex; align-items:center; gap:8px; cursor:pointer; padding:4px 0; }
+#historyChanges label input[type=checkbox] { width:16px; height:16px; margin:0; accent-color:var(--accent); }
+#historyChanges section:has(input:checked) { background:var(--accent-dim); }

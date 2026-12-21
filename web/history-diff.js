@@ -47,8 +47,8 @@
     return changes;
   }
 
-  function render(root,type,current,version,normalize,folders) {
-    const changes = compare(fields(type,current,normalize,folders),fields(type,version,normalize,folders));
+  function render(root,type,current,version,normalize,folders,selection,onChange) {
+    const changes = selection ? selection.rows : compare(fields(type,current,normalize,folders),fields(type,version,normalize,folders));
     root.replaceChildren();
     function append(parent,tag,text) {
       const element = document.createElement(tag);
@@ -60,9 +60,17 @@
     const summary = append(root,'p','恢复后将变更 '+changes.length+' 项　');
     append(summary,'del','删除');
     append(summary,'ins','新增');
+    if (selection) append(root,'p','勾选后只恢复所选内容。未勾选时可恢复整个版本。');
     for (const change of changes) {
       const block = append(root,'section','');
-      append(block,'strong',change.kind+' · '+change.name);
+      const heading = selection ? append(block,'label','') : block;
+      if (selection) {
+        const box = append(heading,'input','');
+        box.type = 'checkbox';
+        box.checked = !!change.checked;
+        box.onchange = () => { change.checked=box.checked; onChange(); };
+      }
+      append(heading,'strong',change.kind+' · '+change.name);
       const content = append(block,'div','');
       for (const part of change.parts) {
         if (!part.value) continue;

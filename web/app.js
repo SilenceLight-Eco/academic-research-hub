@@ -13202,11 +13202,21 @@
       var slot = autoSaveSlots[history.type + ':' + history.id];
       var current = versionHistoryItem(history.type, history.id);
       if (slot && slot.dirty) current = Object.assign({}, current, slot.payload);
+      var folders = state.knowledgeBase?.folders || [];
+      if (!history.selection && window.historySelection) {
+        history.selection = window.historySelection(history.type, current || {}, history.selected, normalizedVariableMeasureReferences, folders);
+      }
       window.historyDiff.render($('#historyChanges'), history.type, current || {}, history.selected,
-        normalizedVariableMeasureReferences, state.knowledgeBase?.folders || []);
+        normalizedVariableMeasureReferences, folders, history.selection, updateRestoreLabel);
     }
+    updateRestoreLabel();
     $('#versionHistoryContent').scrollTop = 0;
     $('#versionHistoryTime').parentElement.scrollTop = 0;
+  }
+
+  function updateRestoreLabel() {
+    var count = activeVersionHistory?.selection?.rows.filter(row => row.checked).length || 0;
+    $('#versionHistoryRestore').textContent = count ? '仅恢复所选 ' + count + ' 项' : '恢复整个版本';
   }
 
   function renderVersionHistory(index) {
@@ -13215,6 +13225,7 @@
     var version = versions[index];
     if (!version) return;
     activeVersionHistory.index = index;
+    if (activeVersionHistory.selected !== version) activeVersionHistory.selection = null;
     activeVersionHistory.selected = version;
     $$('[data-version-index]', $('#versionHistoryList')).forEach(function (entry) { entry.classList.toggle('is-active', Number(entry.dataset.versionIndex) === index); });
     $('#versionHistoryTime').textContent = formatVersionTimestamp(version.savedAt);
@@ -13233,7 +13244,9 @@
     var version = item && history.selected;
     if (history.busy) return;
     if (!version) { toast('所选版本已不可用'); closeVersionHistory(); return; }
-    if (!confirm('恢复此版本？当前内容会先自动存入版本记录。')) return;
+    var count = history.selection?.rows.filter(row => row.checked).length || 0;
+    if (!confirm((count ? '仅恢复勾选的 ' + count + ' 项，保留其余内容？' : '恢复整个版本，覆盖当前内容？') + '当前内容会先自动存入版本记录。')) return;
+    if (count) version = history.selection.merge();
     var type = activeVersionHistory.type;
     var endpoint = type === 'variable' ? '/api/variable-library' : type === 'note' ? '/api/note-studio' : type === 'prompt' ? '/api/prompt-library' : '/api/knowledge-base';
     var body = type === 'variable'
@@ -13248,6 +13261,11 @@
     $('#versionHistoryRestore').disabled = true;
     flushAutoSaveKey(type + ':' + item.id).then(function () {
       if (history !== activeVersionHistory || owner !== account?.id) return;
+      if (count && !history.selection.matches(versionHistoryItem(type,item.id))) {
+        closeVersionHistory();
+        toast('当前内容已变化，请重新打开版本记录核对差异');
+        return;
+      }
       return api(endpoint, { method: 'POST', body: JSON.stringify(body) });
     }).then(function (result) {
       if (!result || owner !== account?.id) return;
@@ -13256,7 +13274,7 @@
       else if (type === 'note') { state.noteStudio = result.noteStudio; renderNoteStudio(); }
       else if (type === 'prompt') { state.promptLibrary = result.promptLibrary; renderPromptLibrary(); }
       else { state.knowledgeBase = result.knowledgeBase; state.kbDraft = null; renderKnowledgeBase(); }
-      closeVersionHistory(); toast('已恢复所选版本');
+      closeVersionHistory(); toast(count ? '已恢复所选 ' + count + ' 项' : '已恢复所选版本');
     }).catch(function () { toast('未能同步当前内容或恢复版本，请检查网络后重试'); }).finally(function () {
       history.busy = false;
       if (history === activeVersionHistory) $('#versionHistoryRestore').disabled = false;
