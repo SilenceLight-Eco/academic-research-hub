@@ -261,16 +261,16 @@
     error.workspaceConflict = pendingWorkspaceConflict;
     return error;
   }
-  function archiveVersion(item, keys, next) {
-    if (!keys.some(function (key) { return String(item[key] == null ? '' : item[key]) !== String(next[key] == null ? '' : next[key]); })) return;
-    var versions = Array.isArray(item.versions) ? item.versions : [];
+  function archiveVersion(item, keys, next, force) {
+    if (!keys.some(function (key) { return JSON.stringify(item[key] ?? '') !== JSON.stringify(next[key] ?? ''); })) return;
+    var versions = Array.isArray(item.versions) ? item.versions.slice() : [];
     var lastEdit = Date.parse(item.updated || '');
     var lastSnapshot = versions.length ? Date.parse(versions[0].savedAt || '') : NaN;
     var recentlyEdited = !isNaN(lastEdit) && Date.now() - lastEdit < 60000;
     var recentlyArchived = !isNaN(lastSnapshot) && Date.now() - lastSnapshot < 60000;
-    if (versions.length && recentlyEdited && recentlyArchived) return;
+    if (!force && versions.length && recentlyEdited && recentlyArchived) return;
     var snapshot = { savedAt: !isNaN(lastEdit) ? new Date(lastEdit).toISOString() : new Date().toISOString() };
-    keys.forEach(function (key) { snapshot[key] = item[key] == null ? '' : item[key]; });
+    keys.forEach(function (key) { snapshot[key] = JSON.parse(JSON.stringify(item[key] ?? '')); });
     versions.unshift(snapshot);
     item.versions = versions.slice(0, 10);
   }
@@ -1048,9 +1048,9 @@
         return response({ ok: true, promptLibrary: promptLibrary });
       }
       if (path === '/api/backup') { if (!await getUser()) return response({ error: '请先登录后使用数据备份' }, 401); if (method === 'GET') return response({ ok: true, data: data }); var backup = body.backup; if (!backup || backup.format !== 'academic-research-hub-backup' || backup.version !== 1 || !backup.data || typeof backup.data !== 'object' || Array.isArray(backup.data)) return response({ ok: false, error: '备份文件格式无效或版本不受支持' }, 400); if (JSON.stringify(backup.data).length > 20000000) return response({ ok: false, error: '备份文件超过 20 MB' }, 413); workspace = JSON.parse(JSON.stringify(backup.data)); activeWritePayload = workspace; applyBrowser(workspace); await saveWorkspace(workspace, dataRevision, body.overrideConflict === true); return response({ ok: true, restoredAt: nowText() }); }
-      if (path === '/api/note-studio' && body.action === 'save') { var historyNotes = data.noteStudio && data.noteStudio.notes || []; var historyNote = historyNotes.filter(function (item) { return String(item.id) === String(body.id); })[0]; if (historyNote) archiveVersion(historyNote, ['title', 'markdown', 'style'], { title: String(body.title || '未命名笔记').trim(), markdown: String(body.markdown || ''), style: ['paper', 'ink', 'mint'].indexOf(body.style) >= 0 ? body.style : 'paper' }); }
-      if (path === '/api/prompt-library' && body.action === 'save') { var historyPrompts = data.promptLibrary && data.promptLibrary.prompts || []; var historyPrompt = historyPrompts.filter(function (item) { return String(item.id) === String(body.id); })[0]; if (historyPrompt) archiveVersion(historyPrompt, ['title', 'category', 'tags', 'body'], { title: String(body.title || '未命名提示词').trim(), category: String(body.category || '通用').trim(), tags: String(body.tags || '').trim(), body: String(body.body || '') }); }
-      if (path === '/api/knowledge-base' && body.action === 'save-doc') { var historyDocs = data.knowledgeBase && data.knowledgeBase.docs || []; var historyDoc = historyDocs.filter(function (item) { return String(item.id) === String(body.id); })[0]; if (historyDoc) archiveVersion(historyDoc, ['title', 'content', 'folderId'], { title: String(body.title || '未命名文档').trim(), content: String(body.content || ''), folderId: body.folderId || '' }); }
+      if (path === '/api/note-studio' && body.action === 'save') { var historyNotes = data.noteStudio && data.noteStudio.notes || []; var historyNote = historyNotes.filter(function (item) { return String(item.id) === String(body.id); })[0]; if (historyNote) archiveVersion(historyNote, ['title', 'markdown', 'style'], { title: String(body.title || '未命名笔记').trim(), markdown: String(body.markdown || ''), style: ['paper', 'ink', 'mint'].indexOf(body.style) >= 0 ? body.style : 'paper' }, body.restoreVersion); }
+      if (path === '/api/prompt-library' && body.action === 'save') { var historyPrompts = data.promptLibrary && data.promptLibrary.prompts || []; var historyPrompt = historyPrompts.filter(function (item) { return String(item.id) === String(body.id); })[0]; if (historyPrompt) archiveVersion(historyPrompt, ['title', 'category', 'tags', 'body'], { title: String(body.title || '未命名提示词').trim(), category: String(body.category || '通用').trim(), tags: String(body.tags || '').trim(), body: String(body.body || '') }, body.restoreVersion); }
+      if (path === '/api/knowledge-base' && body.action === 'save-doc') { var historyDocs = data.knowledgeBase && data.knowledgeBase.docs || []; var historyDoc = historyDocs.filter(function (item) { return String(item.id) === String(body.id); })[0]; if (historyDoc) archiveVersion(historyDoc, ['title', 'content', 'folderId'], { title: String(body.title || '未命名文档').trim(), content: String(body.content || ''), folderId: body.folderId || '' }, body.restoreVersion); }
       if (path === '/api/note-studio') { var notes = data.noteStudio || (data.noteStudio = { notes: [], trash: [] }); notes.notes = Array.isArray(notes.notes) ? notes.notes : []; notes.trash = Array.isArray(notes.trash) ? notes.trash : []; if (method === 'GET') return response({ ok: true, noteStudio: notes }); if (body.action === 'create') notes.notes.unshift({ id: nowId(), title: '未命名笔记', markdown: '', style: 'paper', feishuUrl: '', feishuDocId: '', feishuExportedAt: '', updated: nowText() }); if (body.action === 'save') notes.notes.forEach(function (note) { if (String(note.id) === String(body.id)) { note.title = String(body.title || '未命名笔记').trim(); note.markdown = String(body.markdown || ''); note.style = ['paper', 'ink', 'mint'].indexOf(body.style) >= 0 ? body.style : 'paper'; if (typeof body.feishuUrl === 'string') note.feishuUrl = body.feishuUrl.trim().slice(0, 2048); if (typeof body.feishuDocId === 'string') note.feishuDocId = body.feishuDocId.trim().slice(0, 256); if (typeof body.feishuExportedAt === 'string') note.feishuExportedAt = body.feishuExportedAt.trim().slice(0, 64); note.updated = nowText(); } }); if (body.action === 'trash') { var removedNote = notes.notes.filter(function (note) { return String(note.id) === String(body.id); })[0]; if (removedNote) { notes.trash.unshift({ id: nowId(), item: removedNote, deletedAt: nowText() }); notes.notes = notes.notes.filter(function (note) { return String(note.id) !== String(body.id); }); } } if (body.action === 'restore') { var restoredNote = notes.trash.filter(function (entry) { return String(entry.id) === String(body.id); })[0]; if (restoredNote && restoredNote.item) { notes.notes.unshift(restoredNote.item); notes.trash = notes.trash.filter(function (entry) { return String(entry.id) !== String(body.id); }); } } if (body.action === 'purge') notes.trash = notes.trash.filter(function (entry) { return String(entry.id) !== String(body.id); }); if (body.action === 'purge-all') notes.trash = []; await saveWorkspace(data, dataRevision); return response({ ok: true, noteStudio: notes }); }
       if (path === '/api/prompt-library') { var library = data.promptLibrary || (data.promptLibrary = { prompts: [], trash: [], categories: ['通用'] }); library.prompts = Array.isArray(library.prompts) ? library.prompts : []; library.trash = Array.isArray(library.trash) ? library.trash : []; library.categories = Array.isArray(library.categories) ? library.categories : []; if (method === 'GET') return response({ ok: true, promptLibrary: library }); if (body.action === 'add-category') { var categoryName = String(body.category || '').trim().slice(0, 40); if (!categoryName) return response({ ok: false, error: '请输入分类名称' }, 400); if (!library.categories.some(function (item) { return String(item).toLocaleLowerCase() === categoryName.toLocaleLowerCase(); })) library.categories.push(categoryName); } if (body.action === 'create') { var promptCategory = String(body.category || '通用').trim() || '通用'; if (!library.categories.some(function (item) { return String(item) === promptCategory; })) library.categories.push(promptCategory); library.prompts.unshift({ id: nowId(), title: '未命名提示词', category: promptCategory, tags: '', body: '', updated: nowText() }); } if (body.action === 'save') library.prompts.forEach(function (prompt) { if (String(prompt.id) === String(body.id)) { prompt.title = String(body.title || '未命名提示词').trim(); prompt.category = String(body.category || '通用').trim(); if (!library.categories.some(function (item) { return String(item) === prompt.category; })) library.categories.push(prompt.category); prompt.tags = String(body.tags || '').trim(); prompt.body = String(body.body || ''); prompt.updated = nowText(); } }); if (body.action === 'trash') { var removedPrompt = library.prompts.filter(function (prompt) { return String(prompt.id) === String(body.id); })[0]; if (removedPrompt) { library.trash.unshift({ id: nowId(), item: removedPrompt, deletedAt: nowText() }); library.prompts = library.prompts.filter(function (prompt) { return String(prompt.id) !== String(body.id); }); } } if (body.action === 'restore') { var restoredPrompt = library.trash.filter(function (entry) { return String(entry.id) === String(body.id); })[0]; if (restoredPrompt && restoredPrompt.item) { library.prompts.unshift(restoredPrompt.item); library.trash = library.trash.filter(function (entry) { return String(entry.id) !== String(body.id); }); } } if (body.action === 'purge') library.trash = library.trash.filter(function (entry) { return String(entry.id) !== String(body.id); }); if (body.action === 'purge-all') library.trash = []; await saveWorkspace(data, dataRevision); return response({ ok: true, promptLibrary: library }); }
       if (path === '/api/variable-library') {
@@ -1189,6 +1189,7 @@
             sourceVariable.updated = nowText();
           }
           var clonedVariable = JSON.parse(JSON.stringify(sourceVariable));
+          delete clonedVariable.versions;
           clonedVariable.id = nowId();
           clonedVariable.name = String(sourceVariable.name || '未命名变量') + '（副本）';
           clonedVariable.updated = nowText();
@@ -1197,6 +1198,7 @@
         }
         if (body.action === 'save') variableLibrary.items.forEach(function (item) {
           if (String(item.id) !== String(body.id)) return;
+          var priorVariable = Object.assign({}, item);
           item.name = String(body.name || '未命名变量').trim().slice(0, 200);
           var saveRoles = (Array.isArray(body.role) ? body.role : [body.role]).filter(function (role, index, all) { return variableRoles.indexOf(role) >= 0 && all.indexOf(role) === index; });
           item.role = saveRoles.length ? saveRoles : ['其他'];
@@ -1209,6 +1211,8 @@
           if (item.measureReferences.length) { item.role = item.measureReferences[0].role; item.source = item.measureReferences[0].source; item.measure = item.measureReferences[0].measure; item.paper = item.measureReferences[0].paper; }
           item.source = String(body.source || '').slice(0, 20000);
           item.notes = String(body.notes || '').slice(0, 20000);
+          archiveVersion(priorVariable, ['name','role','definition','measure','source','paper','measureReferences','notes'], item, true);
+          if (priorVariable.versions) item.versions = priorVariable.versions;
           item.updated = nowText();
         });
         if (body.action === 'trash') {
