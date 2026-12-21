@@ -161,6 +161,7 @@
     var name = cleanTrackerCategoryName(category);
     if (!name || name === '未分类' || name === '__default__' || name === '__new_category__') name = '';
     state.trackerAddCategory = name;
+    if(account && window.academicPreferences)return;
     try {
       if (name) localStorage.setItem(trackerAddCategoryPreferenceKey, name);
       else localStorage.removeItem(trackerAddCategoryPreferenceKey);
@@ -419,7 +420,7 @@
       Promise.all([apiWriteChain.catch(function () {}), autoSaveChain.catch(function () {})]).then(function () {
         if (hasPendingAutoSave()) { setTimeout(refreshWhenSaved, 80); return; }
         api('/api/sync').then(function (sync) {
-          if (sync && sync.data) applySyncData(sync.data);
+          if (sync && sync.data) applySyncData(sync.data, sync.owner);
           if (state.panel === 'dashboard') return loadAll();
         }).catch(function () {}).then(function () { cloudRefreshScheduled = false; });
       });
@@ -990,7 +991,7 @@
       var writesAtReadStart = apiWriteChain;
       return api('/api/sync').then(function (sync) {
         if (!sync || !sync.data || !account || document.hidden || writesAtReadStart !== apiWriteChain || hasPendingAutoSave() || hasUnsavedChanges()) return;
-        applySyncData(sync.data);
+        applySyncData(sync.data, sync.owner);
       });
     }).catch(function () {});
   }
@@ -1018,7 +1019,8 @@
     });
   };
 
-  function applySyncData(data) {
+  function applySyncData(data, owner) {
+    if (owner && owner !== account?.id) return;
     if (!data) return;
     if (data.studyProgress && state.overview) {
       var studyProgress = window.__academicCalculateStudyProgress(data.studyProgress);
@@ -1030,6 +1032,20 @@
     if (Array.isArray(data.todos) && JSON.stringify(data.todos) !== JSON.stringify(state.todos)) { state.todos = data.todos; renderTodos(); renderDashboardTodos(); updateTodoBadge(); }
     if (Array.isArray(data.journal) && JSON.stringify(data.journal) !== JSON.stringify(state.journal)) { state.journal = data.journal; renderJournal(); renderDashboardJournal(); }
     applyResearchHubSnapshot(data.researchHub);
+    const settings = window.academicPreferences?.read(owner,data.preferences);
+    if (!settings) return;
+    window.aiSettings?.restoreCloud(owner,settings.ai);
+    const cloudPalette=settings.palette || (data.browser?.['academic-workbench-theme']==='dark'?'midnight':'paper');
+    if (['paper','midnight','ocean','forest','violet','rose','amber','slate'].includes(cloudPalette)
+        && state.palette !== cloudPalette && !/[?&]theme=(light|dark)/.test(location.search)) {
+      state.palette=cloudPalette;
+      state.theme=state.palette==='midnight'?'dark':'light';
+      applyTheme();
+    }
+    if (typeof settings.journalCategory==='string' && state.trackerAddCategory!==settings.journalCategory) {
+      state.trackerAddCategory=cleanTrackerCategoryName(settings.journalCategory);
+      if(state.journalTrackerLoaded)renderJournalTracker();
+    }
   }
 
   var resetLecture;
@@ -1041,6 +1057,12 @@
       resetTranslationQueue();
       if (resetLecture) resetLecture();
       if(window.aiSettings) window.aiSettings.account(account?.id);
+      if(window.academicPreferences){
+        state.trackerAddCategory='';
+        state.theme='light';
+        state.palette='paper';
+        applyTheme();
+      }
       if (knowledgeImages) knowledgeImages.reset();
       state.variableSearchLocation = null; state.variableSearchOpenRequest++;
       $('#variableSearchLocationBar').hidden = true;
@@ -1080,7 +1102,7 @@
       if (!account) return restoreAutoSaveDrafts();
       return api('/api/sync').then(function (sync) {
         if (!sync || !sync.data) throw new Error((sync && sync.error) || '无法读取云端工作区');
-        applySyncData(sync.data);
+        applySyncData(sync.data, sync.owner);
         return syncData().then(restoreAutoSaveDrafts);
       }).catch(function (error) {
         showSyncFailure(error);
@@ -1490,7 +1512,7 @@
         setAccount(result.user); closeAuth();
         return api('/api/sync').then(function (sync) {
           if (sync.data && Object.keys(sync.data).length) {
-            applySyncData(sync.data);
+            applySyncData(sync.data, sync.owner);
             var time = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
             setGlobalSaveState('云端同步正常 ' + time, 'saved');
             return restoreAutoSaveDrafts();
@@ -1718,7 +1740,7 @@
     state.theme = state.theme === 'dark' ? 'light' : 'dark';
     state.palette = state.theme === 'dark' ? 'midnight' : 'paper';
     localStorage.setItem('academic-workbench-theme', state.theme);
-    localStorage.setItem('academic-workbench-palette', state.palette);
+    if (!window.academicPreferences?.set(account?.id,'palette',state.palette)) localStorage.setItem('academic-workbench-palette', state.palette);
 
     // 从按钮位置扩开的圆形揭示（不支持 View Transition 时直接切）
     var root = document.documentElement;
@@ -1750,7 +1772,7 @@
     state.palette = palette;
     state.theme = palette === 'midnight' ? 'dark' : 'light';
     localStorage.setItem('academic-workbench-theme', state.theme);
-    localStorage.setItem('academic-workbench-palette', palette);
+    if (!window.academicPreferences?.set(account?.id,'palette',palette)) localStorage.setItem('academic-workbench-palette', palette);
     applyTheme();
   }
 
@@ -8211,6 +8233,7 @@
         createdCategory = true;
       }
       rememberTrackerAddCategory(selectedCategory);
+      window.academicPreferences?.set(account?.id,'journalCategory',state.trackerAddCategory);
       if (createdCategory) {
         rememberTrackerCategory(selectedCategory);
         renderJournalTracker();

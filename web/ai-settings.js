@@ -19,7 +19,7 @@ window.aiSettings=(()=>{
   </style>
   <h2 id="aiHeading">AI 设置</h2>
   <div class="pair"><label>论文讲解<select id="aiPaper"></select></label><label>标题翻译<select id="aiTitles"></select></label></div>
-  <p>模型偏好保存在本设备。密钥只留在当前页面，刷新或切换账号后清除。</p>
+  <p>登录后同步默认模型、模型名称和预设地址。自填地址与密钥仅在当前页面使用，刷新或切换账号后请重新填写。</p>
   <p>测试会翻译固定短语 Economic growth，不发送论文。云端测试可能产生少量费用，成功仅代表文本调用可用。</p>
   <div id="aiRows"></div>
   <label id="aiPermission"><input type="checkbox" id="aiAgree"> 允许本次会话自动将待译标题发送至所选 API，可能产生费用。</label>
@@ -128,7 +128,40 @@ window.aiSettings=(()=>{
       if(preset.value&&ai.customEndpoint(preset.value).loopback)load();
     });
   }
+  let ownerId,legacyRecord=false;
+  function cloudFields(value){
+    const models={};
+    for(const id of ids){
+      const name=value.models?.[id];
+      if(typeof name==='string'&&name.length<=180&&/^[a-z0-9._:/@+ -]+$/i.test(name)&&!/^sk[-_]/i.test(name))models[id]=name;
+    }
+    const preset=Array.from(by('customPreset').options).some(o=>o.value===value.base);
+    return {
+      paper:[...ids,'4b','8b'].includes(value.paper)?value.paper:'4b',
+      title:[...ids,'auto','4b','8b'].includes(value.title)?value.title:'auto',
+      models,base:preset?value.base:''
+    };
+  }
+  function restoreCloud(owner,remote){
+    if(!owner||owner!==ownerId||dialog.open||by('lectureFields').disabled)return;
+    if(remote===undefined){
+      if(legacyRecord)window.academicPreferences.set(owner,'ai',cloudFields(prefs),true);
+      return;
+    }
+    if(!remote||typeof remote!=='object')return;
+    const next=cloudFields(remote);
+    if(JSON.stringify(next)===JSON.stringify(cloudFields(prefs)))return;
+    // Never reuse an authorized key after a different device changes the endpoint.
+    if(next.base!==base())delete keys.custom;
+    enabled=false;
+    prefs=next;
+    apply();
+  }
   function persist(){
+    if(ownerId&&window.academicPreferences){
+      legacyRecord=false;
+      return window.academicPreferences.set(ownerId,'ai',cloudFields(prefs));
+    }
     try{localStorage.setItem(storage,JSON.stringify(prefs));return true;}catch{return false;}
   }
   function apply(){
@@ -204,8 +237,10 @@ window.aiSettings=(()=>{
   function account(id){
     if(!applyEngine)return;
     dialog.close();wipe();
+    ownerId=id;
     storage='scholar-prefs-v1:'+(id||'guest');
     try{prefs=JSON.parse(localStorage.getItem(storage))||{};}catch{prefs={};}
+    legacyRecord=!!id&&!!(prefs.paper||prefs.title||prefs.models);
     if(![...ids,'4b','8b','auto'].includes(prefs.title))prefs.title=legacy;
     apply();
   }
@@ -275,7 +310,7 @@ window.aiSettings=(()=>{
       prefs={base:draftBase(),models,title,paper:by('aiPaper').value};
       enabled=ids.includes(title)&&by('aiAgree').checked;
       keys=next;
-      if(!persist())alert('浏览器禁止保存偏好，本次页面仍可使用。');
+      if(!persist())alert('设置尚未保存，请检查登录状态和浏览器存储权限。');
       apply();dialog.close();
     };
     account(owner);
@@ -288,5 +323,5 @@ window.aiSettings=(()=>{
     if(!enabled||prefs.title!==id)return Promise.reject(Error('请在 AI 设置中启用标题翻译'));
     return ai.translate(id,model(id),key(id),title,AbortSignal.timeout(90000),base());
   }
-  return {init,account,model,key,base,select,translate,restorePaper};
+  return {init,account,model,key,base,restoreCloud,select,translate,restorePaper};
 })();

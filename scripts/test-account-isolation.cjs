@@ -60,7 +60,7 @@ function harness({ user = 'A', rows = {}, storage = {} } = {}) {
     CustomEvent: class { constructor(type) { this.type = type; } }, location: { href: 'https://example.test/' },
     setTimeout: fn => { const id = timers.size + 1; timers.set(id, fn); return id; }, clearTimeout: id => timers.delete(id) };
   vm.runInNewContext(source, context);
-  return { values, events, records, writes, reads, localStorage,
+  return { preferences:window.academicPreferences, values, events, records, writes, reads, localStorage,
     request: async (url, body) => (await window.fetch(url, body ? { method: 'POST', body: JSON.stringify(body) } : undefined)).json(),
     switchTo(id) { currentUser = id; emit(id ? 'SIGNED_IN' : 'SIGNED_OUT'); },
     refreshToken() { emit('TOKEN_REFRESHED'); },
@@ -139,4 +139,34 @@ test('app snapshot application clears absent keys and reloads a previously rende
   vm.runInNewContext(app.slice(start, app.indexOf('  var syncDataInFlight', start)), context);
   context.applyResearchHubSnapshot({}); assert.equal(values.size, 0); assert.equal(reloads, 1);
   context.applyResearchHubSnapshot({}); assert.equal(reloads, 1, 'ordinary cloud checks do not reload the pipeline');
+});
+
+test('preference migration preserves existing cloud settings and unrelated papers',async()=>{
+  const h=harness({rows:{A:{preferences:{ai:{title:'kimi'}},todos:[{title:'keep'}]}}});
+  const first=await h.request('/api/sync');
+  assert.equal(first.owner,'A');
+  assert.equal(h.preferences.set('A','ai',{title:'auto'},true),true);
+  h.preferences.set('A','palette','ocean');
+  await h.flush();
+  const {data}=await h.request('/api/sync');
+  assert.deepEqual(data.preferences,{ai:{title:'kimi'},palette:'ocean'});
+  assert.equal(data.todos[0].title,'keep');
+  assert.equal(h.preferences.set('A','apiKey','secret'),false);
+});
+test('new settings reach another device and queued changes cannot cross accounts',async()=>{
+  const h=harness();
+  await h.request('/api/sync');
+  h.preferences.set('A','ai',{paper:'4b'},true);
+  h.preferences.set('A','journalCategory','Economics');
+  await h.flush();
+  const other=harness({rows:{A:h.records.get('A').payload}});
+  const {data}=await other.request('/api/sync');
+  assert.deepEqual(data.preferences,{ai:{paper:'4b'},journalCategory:'Economics'});
+  h.preferences.set('A','palette','forest');
+  h.switchTo('B');
+  await h.request('/api/sync');
+  assert.equal(h.preferences.set('A','palette','amber'),false);
+  assert.equal(h.preferences.read('A',data.preferences),null);
+  await h.flush();
+  assert.equal(h.records.get('B')?.payload.preferences,undefined);
 });

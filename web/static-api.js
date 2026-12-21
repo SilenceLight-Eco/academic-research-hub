@@ -194,7 +194,33 @@
     }
     return cloneValue(localModifiedAt > cloudModifiedAt ? local : cloud);
   }
+  // Only explicit changes are overlaid on a fresh workspace. Legacy imports
+  // never replace a cloud field, including a field created on another device.
+  var changedPreferences = {};
+  window.academicPreferences = {
+    set: function(owner, name, value, migrate) {
+      if (!owner || owner !== cacheOwner || owner === 'guest' ||
+          !['ai','palette','journalCategory'].includes(name)) return false;
+      if (migrate && changedPreferences[name]) return false;
+      changedPreferences[name] = {value:value, migrate:!!migrate};
+      queueSave();
+      return true;
+    },
+    read: function(owner, cloud) {
+      if (!owner || owner !== cacheOwner || owner === 'guest') return null;
+      return overlayPreferences(cloud,changedPreferences);
+    }
+  };
+  function overlayPreferences(cloud, changes) {
+    var result = Object.assign({},cloud);
+    Object.keys(changes).forEach(function(name){
+      if (!changes[name].migrate || !Object.prototype.hasOwnProperty.call(result,name))
+        result[name] = changes[name].value;
+    });
+    return result;
+  }
   function resetWorkspaceSession() {
+    changedPreferences = {};
     workspaceSessionGeneration += 1;
     clearTimeout(saveTimer);
     saveRetryAttempt = 0;
@@ -590,6 +616,8 @@
     var localModifiedAt = Math.max(Number(modifiedAt) || Date.now(), payloadModifiedAt(payload));
     var generation = workspaceSessionGeneration;
     var userPromise = getUser();
+    var edits = Object.assign({},changedPreferences);
+    if (Object.keys(edits).length) payload.preferences = overlayPreferences(payload.preferences,edits);
     payload.browser = browserSnapshot();
     payload.researchHub = researchSnapshot();
     var force = forceConflictOverride === true;
@@ -600,7 +628,12 @@
           pendingWorkspaceConflict.localData = copyPayload(payload);
           throw conflictError(payload, pendingWorkspaceConflict.cloudUpdatedAt);
         }
-        return commitWorkspace(user, generation, payload, basePayload, baseRevision, force, localModifiedAt, 0);
+        return commitWorkspace(user, generation, payload, basePayload, baseRevision, force, localModifiedAt, 0).then(function(){
+          if (generation !== workspaceSessionGeneration) return;
+          Object.keys(edits).forEach(function(name){
+            if (changedPreferences[name] === edits[name]) delete changedPreferences[name];
+          });
+        });
       });
     });
     workspaceWriteChain = queued.then(function () {}, function () {});
@@ -730,7 +763,7 @@
       if (path === '/api/auth/change-password') { var passwordUser = await getUser(); if (!passwordUser) return response({ error: '请先登录' }, 401); if (!body.recovery) { var verified = await client.auth.signInWithPassword({ email: passwordUser.email, password: String(body.currentPassword || '') }); if (verified.error) return response({ error: '当前密码不正确' }, 400); } var changed = await client.auth.updateUser({ password: String(body.password || '') }); if (changed.error) return response({ error: changed.error.message }, 400); return response({ ok: true }); }
       if (path === '/api/auth/logout') { var logout = await client.auth.signOut(); if (logout.error) throw logout.error; activateAccountCache(null); resetWorkspaceSession(); return response({ ok: true }); }
       if (path === '/api/sync') {
-        if (method === 'GET') { var existing = await loadWorkspace(); if (!existing) return response({ error: '请先登录' }, 401); applyBrowser(existing); return response({ data: existing }); }
+        if (method === 'GET') { var existing = await loadWorkspace(); if (!existing) return response({ error: '请先登录' }, 401); applyBrowser(existing); return response({ data: existing, owner: cacheOwner }); }
         var user = await getUser(); if (!user) return response({ error: '请先登录' }, 401);
         var syncData = await loadWorkspace();
         if (!syncData) return response({ error: '请先登录' }, 401);
