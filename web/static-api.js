@@ -20,6 +20,8 @@
       : '';
   };
   if (window.createDraftStore) window.cloudDrafts = window.createDraftStore(client);
+  if (window.createStoragePanel) window.academicStoragePanel = window.createStoragePanel(client, window.cloudDrafts,
+    owner => owner === cacheOwner ? workspaceBasePayload : null);
   window.academicTitles = async function(owner,titles,rows,replace){
     const {data,error}=await client.rpc('tracker_translations_v1',{
       p_owner:owner,p_titles:titles,p_rows:rows,p_replace:replace

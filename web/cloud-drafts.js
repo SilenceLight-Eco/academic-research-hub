@@ -28,9 +28,10 @@ window.createDraftStore = function(client) {
           if (!/^[a-f0-9-]{36}\.json$/.test(file.name)) continue;
           const path = folder(owner)+'/'+file.name;
           try {
-            const record = JSON.parse(await check(await storage.download(path)).text());
+            const blob = check(await storage.download(path));
+            const record = JSON.parse(await blob.text());
             if (record.owner === owner && typeof record.key === 'string' && Number.isFinite(record.updatedAt))
-              records.push({...record,path});
+              records.push({...record,path,bytes:blob.size});
           } catch { partial = true; }
         }
         if (files.length < 100) break;

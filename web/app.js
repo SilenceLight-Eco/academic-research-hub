@@ -1108,6 +1108,7 @@
         clearTimeout(slot.timer); clearTimeout(slot.draftTimer); clearTimeout(slot.cloudTimer);
       });
       autoSaveSlots = {};
+      window.academicStoragePanel?.reset();
       resetTranslationQueue();
       resetTitleSync(account?.id);
       if (resetLecture) resetLecture();
@@ -1276,6 +1277,7 @@
   }
 
   function closeBackupModal() {
+    window.academicStoragePanel?.reset();
     $('#backupModal').hidden = true;
     $('#backupFileInput').value = '';
     pendingBackupRestore = null;
@@ -8451,6 +8453,9 @@
     });
     $('#accountButton').addEventListener('click', function () { if (account) openAccountMenu(); else openAuth(); });
     $('#backupOpen').addEventListener('click', openBackupModal);
+    $('#storagePanel').addEventListener('toggle', function () {
+      if (this.open && account) window.academicStoragePanel?.show(account.id, () => account?.id, autoSaveSlots);
+    });
     $('#backupModalClose').addEventListener('click', closeBackupModal);
     $('#backupModalBackdrop').addEventListener('click', closeBackupModal);
     $('#backupExport').addEventListener('click', exportWorkspaceBackup);
