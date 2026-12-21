@@ -24,6 +24,7 @@ function harness(options = {}) {
     createElement: element, addEventListener(type, fn) { handlers[type] = fn; } };
   const localStorage = new Storage();
   const window = { __academicPipelineCloudSave: options.save || (async () => ({ scope: 'cloud' })), addEventListener(type, fn) { windowHandlers[type] = fn; } };
+  window.workbenchMemory = localStorage;
   const context = vm.createContext({ window, document, Storage, localStorage, Map, Date, Promise, Error, Array,
     findPaperByKey: key => ({ _key: key }), commitEditField: (_span, input, paper, field) => { commits.push({ paper: paper._key, field, value: input.value }); localStorage.setItem('research-hub-fields-v1', JSON.stringify({ [paper._key]: { [field]: input.value } })); editors = []; },
     setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout() {}
@@ -57,9 +58,9 @@ test('change-on-blur fields are committed, and repeated saves while busy do not 
 });
 test('local-only save and failed cloud writes never claim cloud success', async () => {
   const local = harness({ save: async () => ({ scope: 'local' }) }); await local.save();
-  assert.match(local.node('pipelineSaveStatus').textContent, /已保存本机（未登录）/);
+  assert.match(local.node('pipelineSaveStatus').textContent, /未登录，刷新将丢失/);
   const failed = harness({ save: async () => { throw new Error('网络断开'); } }); await failed.save();
-  assert.match(failed.node('pipelineSaveStatus').textContent, /已保存本机；网络断开/);
+  assert.match(failed.node('pipelineSaveStatus').textContent, /仅当前页面保留，尚未同步。网络断开/);
   assert.equal(failed.node('pipelineSaveStatus').dataset.state, 'error');
 });
 test('failed storage writes stay readable and can be retried without losing later changes', async () => {
@@ -113,7 +114,7 @@ test('account change cannot report a save to the old account as current success'
   await assert.rejects(saving, /账号已切换/); assert.equal(h.statuses.length, 0);
 });
 test('module is loaded before cloud adapter and shared save is present across pipeline pages', () => {
-  assert.match(html, /pipeline-save\.js\?v=20261029-02/);
+  assert.match(html, /pipeline-save\.js\?v=20261221-08/);
   assert.ok(html.indexOf('pipeline-save.js') < html.indexOf('/* Public client key only.'));
   assert.match(html, /pipelineCommitted === "1"/);
 });
@@ -131,6 +132,7 @@ function cloudHarness({ embedded = true, user = { id: 'user-1' }, writeError = n
   };
   const window = { supabase: { createClient: () => { calls.push({ type: 'create-client' }); return client; } }, addEventListener() {}, __academicPipelineFlushLocalWrites() {} };
   window.parent = embedded ? { __academicSavePipeline: parentSave || (async source => { calls.push({ type: 'parent', source }); return { scope: 'cloud' }; }) } : window;
+  window.workbenchMemory = localStorage;
   const context = vm.createContext({ window, document, Storage, localStorage, Promise, Date, String, console, setTimeout: callback => { timers.push(callback); return timers.length; }, clearTimeout() {} });
   const start = html.lastIndexOf('<script>') + '<script>'.length;
   vm.runInContext(html.slice(start, html.lastIndexOf('</script>')), context);

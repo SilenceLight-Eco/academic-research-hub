@@ -1,5 +1,6 @@
 (function () {
   'use strict';
+  const localStorage = window.workbenchMemory, Storage = localStorage.constructor;
   var keys = ['research-hub-crossref-email', 'research-hub-crossref-citations-v1', 'research-hub-stages-v1', 'research-hub-fields-v1', 'research-hub-cards-v1', 'research-hub-theme', 'research-hub-unassigned-data-code-v1'];
   var pending = new Map(), revision = 0, saving = false;
   var nativeSet = Storage.prototype.setItem, nativeGet = Storage.prototype.getItem, nativeRemove = Storage.prototype.removeItem;
@@ -58,10 +59,10 @@
       ]);
       if (!result || ['cloud', 'local'].indexOf(result.scope) < 0) throw new Error('未收到保存确认');
       var time = new Date().toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit' });
-      status.textContent = (result.scope === 'cloud' ? '已保存到云端 ' : '已保存本机（未登录） ') + time + (revision !== savedRevision ? ' · 仍有新修改' : '');
+      status.textContent = (result.scope === 'cloud' ? '已保存到云端 ' : '未登录，刷新将丢失 ') + time + (revision !== savedRevision ? ' · 仍有新修改' : '');
       status.dataset.state = revision !== savedRevision ? 'pending' : 'saved';
     } catch (error) {
-      status.textContent = (localSaved ? '已保存本机；' : '保存失败；') + (error.message || '请重试');
+      status.textContent = (localSaved ? '仅当前页面保留，尚未同步。' : '保存失败；') + (error.message || '请重试');
       status.dataset.state = 'error';
     } finally {
       clearTimeout(timeout); saving = false; button.disabled = false; button.textContent = '立即保存';

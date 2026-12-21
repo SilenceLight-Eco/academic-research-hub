@@ -36,6 +36,7 @@ function harness(stored = new Map()) {
     console, Date, alert() {}, confirm: () => true,
     SubmissionDeadlines: require('../web/submission-deadlines.js')
   });
+  context.window.workbenchMemory=context.localStorage;
   vm.runInContext(source, context);
   vm.runInContext('DATA = Object.assign({}, DATA_EMBEDDED); currentPage = "submitted"; syncLists();', context);
   const run = code => vm.runInContext(code, context);

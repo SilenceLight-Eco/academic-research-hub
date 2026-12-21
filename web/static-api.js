@@ -1,6 +1,7 @@
 /* Static GitHub Pages adapter: keeps the core workbench data in Supabase. */
 (function () {
   'use strict';
+  const localStorage = window.workbenchMemory, Storage = localStorage.constructor;
 
   var url = 'https://gqopwqpysoixcgdacurx.supabase.co';
   var key = 'sb_publishable_83K9_IrwPtRpagaYZqEvxw_nOsYpEZs';
@@ -68,7 +69,7 @@
   var applyingBrowserSnapshot = false;
   var saveTimer = null;
   var saveRetryAttempt = 0;
-  var focusKeys = ['academic-workbench-theme', 'wb_pomo_counts', 'wb_focus_preset', 'wb_focus_log', 'wb_focus_state'];
+  var focusKeys = ['wb_minutes_by_day','academic-workbench-easyscholar-ranks-v1','academic-workbench-variable-collapsed-v2','academic-workbench-journal-categories-collapsed-v1','academic-workbench-tracker-collapsed-v1','academic-workbench-reference-citation-style-v1','tracker-title-engine','academic-workbench-theme', 'wb_pomo_counts', 'wb_focus_preset', 'wb_focus_log', 'wb_focus_state'];
   var researchHubKeys = ['research-hub-crossref-email', 'research-hub-crossref-citations-v1', 'research-hub-stages-v1', 'research-hub-fields-v1', 'research-hub-cards-v1', 'research-hub-theme', 'research-hub-unassigned-data-code-v1', 'academic-workbench-tracker-display-v1', 'academic-workbench-journal-categories-v1', 'academic-workbench-journal-category-order-v1', 'academic-workbench-journal-category-colors-v1'];
   var cacheOwnerKey = 'academic-workbench-cache-owner-v1';
   var cacheOwner;
@@ -76,17 +77,7 @@
   function activateAccountCache(user) {
     var nextOwner = user ? String(user.id) : 'guest';
     if (cacheOwner === nextOwner && localStorage.getItem(cacheOwnerKey) === nextOwner) return;
-    var previousOwner = localStorage.getItem(cacheOwnerKey);
-    if (previousOwner !== nextOwner && (previousOwner || user)) {
-      // Preserve unclaimed/previous-account edits locally; never import them into
-      // a different account just because it has an empty cloud workspace.
-      var previous = {};
-      focusKeys.concat(researchHubKeys).forEach(function (key) { previous[key] = localStorage.getItem(key); });
-      if (Object.keys(previous).some(function (key) { return previous[key] !== null; })) {
-        localStorage.setItem('academic-workbench-isolated-cache-v1:' + (previousOwner || 'unclaimed') + ':' + Date.now(), JSON.stringify(previous));
-      }
-      focusKeys.concat(researchHubKeys).forEach(function (key) { localStorage.removeItem(key); });
-    }
+    localStorage.reset();
     var changed = cacheOwner !== undefined && cacheOwner !== nextOwner;
     cacheOwner = nextOwner;
     localStorage.setItem(cacheOwnerKey, nextOwner);
@@ -221,7 +212,7 @@
   window.academicPreferences = {
     set: function(owner, name, value, migrate) {
       if (!owner || owner !== cacheOwner || owner === 'guest' ||
-          !['ai','palette','journalCategory'].includes(name)) return false;
+          !['ai','palette','journalCategory','scholarEnvelope'].includes(name)) return false;
       if (migrate && changedPreferences[name]) return false;
       changedPreferences[name] = {value:value, migrate:!!migrate};
       queueSave();
@@ -242,6 +233,7 @@
   }
   function resetWorkspaceSession() {
     changedPreferences = {};
+    pendingMemorySave = 0;
     workspaceSessionGeneration += 1;
     clearTimeout(saveTimer);
     saveRetryAttempt = 0;
@@ -739,17 +731,24 @@
       });
     } finally { applyingBrowserSnapshot = previousApplying; }
   }
+  var pendingMemorySave = 0;
+  window.hasPendingPreferences = () => !!pendingMemorySave;
   function queueSave() {
+    if (!cacheOwner || cacheOwner === 'guest') return;
+    const revision = ++pendingMemorySave, generation = workspaceSessionGeneration;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(function () {
       saveTimer = null;
       loadWorkspace().then(function (latestPayload) {
-        if (!latestPayload) return;
+        if (!latestPayload || generation !== workspaceSessionGeneration) throw Error("请重新登录后保存");
         return saveWorkspace(copyPayload(latestPayload), workspaceRevision, false, Date.now());
       }).then(function () {
+        if (generation !== workspaceSessionGeneration || revision !== pendingMemorySave) return;
+        pendingMemorySave = 0;
         saveRetryAttempt = 0;
         window.dispatchEvent(new CustomEvent('academic-workspace-preference-save-success'));
       }).catch(function (error) {
+        if (generation !== workspaceSessionGeneration || revision !== pendingMemorySave) return;
         if (error.workspaceConflict) {
           window.dispatchEvent(new CustomEvent('academic-workspace-conflict', { detail: error.workspaceConflict }));
           return;
@@ -761,6 +760,12 @@
       });
     }, 750);
   }
+  var originalRemove = Storage.prototype.removeItem;
+  Storage.prototype.removeItem = function(name) {
+    const present = this.getItem(name) !== null;
+    originalRemove.call(this,name);
+    if (present && !applyingBrowserSnapshot && focusKeys.includes(name)) queueSave();
+  };
   var originalSetItem = Storage.prototype.setItem;
   Storage.prototype.setItem = function (name, value) {
     var isLocal = this === localStorage;
@@ -784,7 +789,7 @@
       if (path === '/api/auth/change-password') { var passwordUser = await getUser(); if (!passwordUser) return response({ error: '请先登录' }, 401); if (!body.recovery) { var verified = await client.auth.signInWithPassword({ email: passwordUser.email, password: String(body.currentPassword || '') }); if (verified.error) return response({ error: '当前密码不正确' }, 400); } var changed = await client.auth.updateUser({ password: String(body.password || '') }); if (changed.error) return response({ error: changed.error.message }, 400); return response({ ok: true }); }
       if (path === '/api/auth/logout') { var logout = await client.auth.signOut(); if (logout.error) throw logout.error; activateAccountCache(null); resetWorkspaceSession(); return response({ ok: true }); }
       if (path === '/api/sync') {
-        if (method === 'GET') { var existing = await loadWorkspace(); if (!existing) return response({ error: '请先登录' }, 401); applyBrowser(existing); return response({ data: existing, owner: cacheOwner }); }
+        if (method === 'GET') { var existing = await loadWorkspace(); if (!existing) return response({ error: '请先登录' }, 401); if (!pendingMemorySave && !window.pipelinePending) applyBrowser(existing); return response({ data: existing, owner: cacheOwner }); }
         var user = await getUser(); if (!user) return response({ error: '请先登录' }, 401);
         var syncData = await loadWorkspace();
         if (!syncData) return response({ error: '请先登录' }, 401);

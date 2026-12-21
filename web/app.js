@@ -6,6 +6,7 @@
 
 (function () {
   'use strict';
+  const localStorage = window.workbenchMemory;
 
   // ===== 状态 =====
   const state = {
@@ -491,8 +492,7 @@
       try { request = window.indexedDB.open('academic-research-hub-autosaves', 1); }
       catch (error) { reject(error); return; }
       request.onupgradeneeded = function () {
-        var db = request.result;
-        if (!db.objectStoreNames.contains('pending')) db.createObjectStore('pending', { keyPath: 'id' });
+        request.transaction?.abort();
       };
       request.onsuccess = function () {
         var db = request.result;
@@ -547,22 +547,12 @@
           var previous = slot.cloudPath;
           slot.cloudPath = path;
           slot.cloudTime = record.updatedAt;
-          await removeSyncedAutoSaveDraft(record.account, key, record.updatedAt);
+
           if (previous) await window.cloudDrafts.remove(record.owner, previous);
         });
       }, 1600);
     }
-    return queueAutoSaveDraftDbOperation(function (db) {
-      return new Promise(function (resolve, reject) {
-        var tx = db.transaction('pending', 'readwrite');
-        tx.objectStore('pending').put(record);
-        tx.oncomplete = resolve;
-        tx.onerror = function () { reject(tx.error || new Error('无法保存本机草稿')); };
-        tx.onabort = function () { reject(tx.error || new Error('本机草稿保存已取消')); };
-      });
-    }).catch(function () {
-      if (slot.dirty) setGlobalSaveState('本机草稿暂存失败 · 请保持页面打开并检查浏览器存储空间', 'error');
-    });
+    return Promise.resolve();
   }
 
   function scheduleAutoSaveDraft(key, slot) {
@@ -573,7 +563,9 @@
     }, 350);
   }
 
+  var legacyDraftsPresent = false;
   function removeSyncedAutoSaveDraft(draftAccount, key, syncedAt) {
+    if (!legacyDraftsPresent) return Promise.resolve();
     return queueAutoSaveDraftDbOperation(function (db) {
       return new Promise(function (resolve, reject) {
         var tx = db.transaction('pending', 'readwrite');
@@ -590,7 +582,9 @@
     }).catch(function () {});
   }
 
-  function listAutoSaveDrafts(draftAccount) {
+  async function listAutoSaveDrafts(draftAccount) {
+    if (!window.indexedDB?.databases || !(await window.indexedDB.databases()).some(db => db.name === 'academic-workbench-autosaves')) return [];
+    legacyDraftsPresent = true;
     return openAutoSaveDraftDb().then(function (db) {
       return new Promise(function (resolve, reject) {
         var tx = db.transaction('pending', 'readonly');
@@ -621,6 +615,7 @@
 
   function restoreAutoSaveDrafts() {
     var draftAccount = autoSaveDraftAccountKey();
+    if (!account) return Promise.resolve();
     if (autoSaveDraftRestoring === draftAccount || autoSaveDraftRestoreAccount === draftAccount) return Promise.resolve();
     autoSaveDraftRestoring = draftAccount;
     var owner = account?.id;
@@ -651,6 +646,7 @@
         }
         var slot = existing || { revision: 0, timer: null, inFlight: 0, dirty: false, retryAttempt: 0 };
         slot.revision += 1;
+        slot.legacyTime = record.path ? 0 : record.updatedAt;
         slot.cloudPath = record.path;
         slot.cloudTime = record.updatedAt;
         slot.payload = record.payload;
@@ -719,7 +715,7 @@
 
   function saveStateAfterSuccess() {
     var time = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-    setGlobalSaveState((account ? '已同步到云端 ' : '已保存在本机 ') + time, 'saved');
+    setGlobalSaveState((account ? '已同步到云端 ' : '未登录，仅在本页保留 ') + time, 'saved');
   }
 
   window.addEventListener('academic-workspace-preference-save-error', function (event) {
@@ -741,7 +737,7 @@
       slot.retryScheduled = false;
       if (!slot.dirty || activeWorkspaceConflict) return;
       if (navigator.onLine === false) {
-        setGlobalSaveState('离线 · 修改暂存本机，联网后重试', 'offline');
+        setGlobalSaveState('离线 · 修改仅在当前页面，联网保存前请勿关闭或刷新', 'offline');
         retryAutoSave(key, slot, slot.revision);
         return;
       }
@@ -788,7 +784,10 @@
           }
         });
       }
-      if (syncedDraftAt) removeSyncedAutoSaveDraft(draftAccount, key, syncedDraftAt);
+      if (syncedDraftAt && activeSlot.legacyTime) {
+        removeSyncedAutoSaveDraft(draftAccount, key, activeSlot.legacyTime);
+        activeSlot.legacyTime = 0;
+      }
       if (slot && slot.revision === revision && !hasPendingAutoSave() && !hasUnsavedChanges()) {
         saveStateAfterSuccess();
       }
@@ -817,7 +816,7 @@
     }, AUTO_SAVE_INTERVAL);
     autoSaveSlots[key] = slot;
     scheduleAutoSaveDraft(key, slot);
-    setGlobalSaveState(navigator.onLine === false ? '离线 · 修改暂存本机，联网后重试' : '有更改待保存', navigator.onLine === false ? 'offline' : 'pending');
+    setGlobalSaveState(navigator.onLine === false ? '离线 · 修改仅在当前页面，联网保存前请勿关闭或刷新' : '有更改待保存', navigator.onLine === false ? 'offline' : 'pending');
   }
 
   function flushAllAutoSaves(forceInFlight) {
@@ -886,7 +885,7 @@
 
   function handleBeforeUnload(event) {
     rememberScroll();
-    if (!hasUnsavedChanges() && !(typeof titleSync!=='undefined' && titleSync?.dirty())) return;
+    if (!window.hasPendingPreferences?.() && !window.pipelinePending && !hasUnsavedChanges() && !(typeof titleSync!=='undefined' && titleSync?.dirty())) return;
     pendingExitFlush = true;
     exitFlushStarted = true;
     flushAutoSaveDrafts();
@@ -1018,6 +1017,7 @@
   function syncData() {
     if (!account || document.hidden || syncDataInFlight) return Promise.resolve();
     var owner = account.id;
+    var pipelineStamp = window.pipelinePending;
     syncDataInFlight = true;
     return api('/api/sync', { method: 'POST', body: JSON.stringify({ data: {
       todos: state.todos, journal: state.journal,
@@ -1025,7 +1025,8 @@
     } }) }).then(function (result) {
       if (!account || account.id !== owner) return;
       if (!result || result.ok === false) throw new Error((result && result.error) || '云端同步失败');
-      if (!hasPendingAutoSave() && !hasUnsavedChanges() && !activeWorkspaceConflict) {
+      if (pipelineStamp && pipelineStamp === window.pipelinePending) window.pipelinePending = false;
+      if (!window.pipelinePending && !window.hasPendingPreferences?.() && !hasPendingAutoSave() && !hasUnsavedChanges() && !activeWorkspaceConflict) {
         var time = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
         setGlobalSaveState('云端同步正常 ' + time, 'saved');
       }
@@ -1035,7 +1036,7 @@
   }
 
   function pullCloudData() {
-    if (!account || document.hidden || syncDataInFlight || hasPendingAutoSave() || hasUnsavedChanges()) return Promise.resolve();
+    if (window.hasPendingPreferences?.() || window.pipelinePending || !account || document.hidden || syncDataInFlight || hasPendingAutoSave() || hasUnsavedChanges()) return Promise.resolve();
     return Promise.all([apiWriteChain.catch(function () {}), autoSaveChain.catch(function () {})]).then(function () {
       if (!account || document.hidden || hasPendingAutoSave() || hasUnsavedChanges()) return;
       var writesAtReadStart = apiWriteChain;
@@ -1084,6 +1085,23 @@
     applyResearchHubSnapshot(data.researchHub);
     const settings = window.academicPreferences?.read(owner,data.preferences);
     if (!settings) return;
+    encryptedScholar = settings.scholarEnvelope || null;
+    if (owner && focusRestore.cloudOwner !== owner) {
+      focusRestore.cloudOwner = owner;
+      try {
+        pomoCounts = JSON.parse(localStorage.getItem('wb_pomo_counts') || '{}') || {};
+        variableCollapsedRoles = JSON.parse(localStorage.getItem(variableCollapsedStorageKey) || '{}') || {};
+        trackerEasyScholarRanks = JSON.parse(localStorage.getItem(trackerEasyScholarRanksKey) || '{}') || {};
+      } catch (_) {}
+      const preset = Number(localStorage.getItem(FOCUS_PRESET_KEY));
+      if (Number.isInteger(preset) && preset>=FOCUS_MIN_MINUTES && preset<=FOCUS_MAX_MINUTES) {
+        focusPreset = preset;
+        focusState.totalSec = preset*60;
+        focusState.leftMs = preset*60000;
+      }
+      focusRestore();
+      focusRenderAll();
+    }
     window.aiSettings?.restoreCloud(owner,settings.ai);
     const cloudPalette=settings.palette || (data.browser?.['academic-workbench-theme']==='dark'?'midnight':'paper');
     if (['paper','midnight','ocean','forest','violet','rose','amber','slate'].includes(cloudPalette)
@@ -1110,6 +1128,11 @@
       autoSaveSlots = {};
       if (activeVersionHistory) closeVersionHistory();
       window.academicStoragePanel?.reset();
+      window.pipelinePending = false;
+      encryptedScholar = null;
+      trackerEasyScholarRanks = Object.create(null);
+      focusRestore.cloudOwner = null;
+      closeTrackerEasyScholarSettings();
       resetTranslationQueue();
       resetTitleSync(account?.id);
       if (resetLecture) resetLecture();
@@ -1143,8 +1166,8 @@
     if (previousDraftAccount !== autoSaveDraftAccountKey()) autoSaveDraftRestoreAccount = '';
     var button = $('#accountButton');
     if (button) button.textContent = account ? account.email : '登录同步';
-    if (account) setGlobalSaveState(navigator.onLine === false ? '离线 · 修改暂存本机，联网后重试' : '正在检查云端同步…', navigator.onLine === false ? 'offline' : 'saving');
-    else setGlobalSaveState(hasUnsavedChanges() ? '有更改待保存 · 本机模式' : '本机模式 · 登录后可跨设备同步', hasUnsavedChanges() ? 'pending' : 'idle');
+    if (account) setGlobalSaveState(navigator.onLine === false ? '离线 · 修改仅在当前页面，联网保存前请勿关闭或刷新' : '正在检查云端同步…', navigator.onLine === false ? 'offline' : 'saving');
+    else setGlobalSaveState(hasUnsavedChanges() ? '未登录 · 刷新将丢失更改' : '未登录 · 请先登录以保存内容', hasUnsavedChanges() ? 'pending' : 'idle');
     var menuEmail = $('#accountMenuEmail');
     if (menuEmail) menuEmail.textContent = account ? account.email : '';
     if (!account && $('#accountMenu')) $('#accountMenu').hidden = true;
@@ -5353,7 +5376,12 @@
   }
 
   function pomoMinutesOn(d) {
-    return parseInt(localStorage.getItem(pomoDayKey(d)) || '0', 10) || 0;
+    return Number(JSON.parse(localStorage.getItem('wb_minutes_by_day') || '{}')[pomoDayKey(d)]) || 0;
+  }
+  function addFocusMinutes(minutes) {
+    var days = JSON.parse(localStorage.getItem('wb_minutes_by_day') || '{}');
+    days[pomoDayKey()] = pomoMinutesOn() + minutes;
+    localStorage.setItem('wb_minutes_by_day',JSON.stringify(days));
   }
 
   // ---------- 记录（单次明细，用于「近 7 天」与记录列表）----------
@@ -5584,7 +5612,7 @@
     var minutes = Math.round(spentSec / 60);
     if (minutes >= 1) {
       if (st.mode === 'focus') {
-        try { localStorage.setItem(pomoDayKey(), String(pomoMinutesOn() + minutes)); } catch (e) {}
+        try { addFocusMinutes(minutes); } catch (e) {}
       }
       focusLogAdd({
         id: 'f' + Date.now(), mode: st.mode, start: st.startedAt, end: Date.now(),
@@ -5623,7 +5651,7 @@
       minutes: minutes, todoId: st.todoId, text: st.text, completed: true
     });
     if (!isBreak) {
-      try { localStorage.setItem(pomoDayKey(), String(pomoMinutesOn() + minutes)); } catch (e) {}
+      try { addFocusMinutes(minutes); } catch (e) {}
       if (st.todoId) {
         pomoCounts[st.todoId] = (pomoCounts[st.todoId] || 0) + 1;
         try { localStorage.setItem('wb_pomo_counts', JSON.stringify(pomoCounts)); } catch (e) {}
@@ -6698,23 +6726,43 @@
     var emptyLabel = saved ? 'EasyScholar 暂无分区数据' : (trackerEasyScholarPending[String(subscription.id)] ? '正在获取分区…' : (trackerEasyScholarErrors[String(subscription.id)] ? '自动获取失败，可重试' : (settings.secretKey ? '分区数据尚未返回' : '配置 EasyScholar 后自动显示分区')));
     return '<div class="tracker-rank-row tracker-rank-under-title" aria-label="期刊分区">' + (tags || '<span class="tracker-rank-empty">' + emptyLabel + '</span>') + '<button type="button" class="tracker-rank-query" data-tracker-journal-rank="' + escapeHtml(subscription.id) + '">' + (saved ? '刷新分区' : '查询分区') + '</button></div>' + detail;
   }
+  var encryptedScholar = null;
   function openTrackerEasyScholarSettings() {
-    $('#trackerEasyScholarKey').value = trackerEasyScholarSettings().secretKey || '';
+    $('#trackerEasyScholarKey').value = '';
+    $('#scholarPass').value = '';
+    $('#scholarHint').textContent = encryptedScholar ? '已有云端密钥，只填口令可解锁。输入新密钥会替换原密钥。' : '请填写密钥并设置独立口令。刷新后需要重新解锁，忘记口令可重新填写密钥。';
     $('#trackerEasyScholarOverlay').hidden = false;
-    $('#trackerEasyScholarKey').focus();
+    $(encryptedScholar ? '#scholarPass' : '#trackerEasyScholarKey').focus();
   }
-  function closeTrackerEasyScholarSettings() { $('#trackerEasyScholarOverlay').hidden = true; }
-  function saveTrackerEasyScholarSettings(event) {
+  function closeTrackerEasyScholarSettings() {
+    $('#trackerEasyScholarKey').value = $('#scholarPass').value = '';
+    $('#trackerEasyScholarOverlay').hidden = true;
+  }
+  async function saveTrackerEasyScholarSettings(event) {
     event.preventDefault();
-    var secretKey = $('#trackerEasyScholarKey').value.trim();
-    if (!secretKey) { toast('请填写 EasyScholar Open API Secret Key'); return; }
-    try { localStorage.setItem(trackerEasyScholarSettingsKey, JSON.stringify({ secretKey: secretKey, savedAt: new Date().toISOString() })); }
-    catch (_) { toast('浏览器无法保存密钥，请检查本机存储空间'); return; }
+    const owner = account?.id, pass = $('#scholarPass').value;
+    let secretKey = $('#trackerEasyScholarKey').value.trim();
+    if (!owner) return toast('请先登录');
+    if (!secretKey && !encryptedScholar) return toast('请填写 EasyScholar 密钥');
+    if (secretKey && encryptedScholar && !confirm('替换原有的 EasyScholar 云端密钥？')) return;
+    const submit = event.target.querySelector('[type=submit]');
+    submit.disabled = true;
+    try {
+      const result = await window.scholarEnvelope(owner,pass,secretKey,encryptedScholar);
+      if (owner !== account?.id || $('#trackerEasyScholarOverlay').hidden) return;
+      if (secretKey) {
+        if (!window.academicPreferences.set(owner,'scholarEnvelope',result)) throw Error();
+        encryptedScholar = result;
+        setGlobalSaveState('正在同步加密密钥…','saving');
+      } else secretKey = result;
+      localStorage.setItem(trackerEasyScholarSettingsKey,JSON.stringify({secretKey}));
+    } catch (_) { toast('无法保存或解锁，请检查口令和登录状态'); return; }
+    finally { submit.disabled = false; }
     closeTrackerEasyScholarSettings();
     trackerEasyScholarAutoAttempted = Object.create(null);
     trackerEasyScholarErrors = Object.create(null);
     renderJournalTracker();
-    toast('EasyScholar 密钥已保存，正在自动获取已追踪期刊的分区');
+    toast('EasyScholar 已在本页启用，正在获取期刊分区');
   }
   function queryTrackerJournalRank(id, button, options) {
     options = options || {};
@@ -7147,7 +7195,7 @@
     var journal = trackerSubscriptionMap()[String(article.subscription_id)] || {};
     if (/^KEYWORD-/.test(journal.issn || '')) journal = trackerArticleJournal(article, journal);
     var title = article.title || '未命名文章';
-    var titleTranslation = trackerTitleNeedsTranslation(title) ? '<p class="tracker-title-translation" title="在线翻译会将标题和可用的登录邮箱发送给 MyMemory，失败时可使用本机翻译。译文仅缓存在本机" data-tracker-title-translation="' + escapeHtml(article.id) + '" aria-live="polite">正在自动翻译…</p>' : '';
+    var titleTranslation = trackerTitleNeedsTranslation(title) ? '<p class="tracker-title-translation" title="在线翻译会将标题和可用的登录邮箱发送给 MyMemory，失败时可使用本机翻译。登录后译文同步至云端" data-tracker-title-translation="' + escapeHtml(article.id) + '" aria-live="polite">正在自动翻译…</p>' : '';
     var authors = Array.isArray(article.authors) && article.authors.length ? article.authors.join('；') : '作者信息暂缺';
     var keywords = Array.isArray(article.keywords) ? article.keywords : [];
     var sourceUrl = article.url || (article.doi ? 'https://doi.org/' + article.doi : '');
@@ -7445,7 +7493,7 @@
       var authors = Array.isArray(article.authors) && article.authors.length ? article.authors.join('；') : '作者信息暂缺';
       var keywords = Array.isArray(article.keywords) ? article.keywords : [];
       var title = article.title || '未命名文章';
-      var titleTranslation = trackerTitleNeedsTranslation(title) ? '<p class="tracker-title-translation" title="在线翻译会将标题和可用的登录邮箱发送给 MyMemory，失败时可使用本机翻译。译文仅缓存在本机" data-tracker-title-translation="' + escapeHtml(article.id) + '" aria-live="polite">正在自动翻译…</p>' : '';
+      var titleTranslation = trackerTitleNeedsTranslation(title) ? '<p class="tracker-title-translation" title="在线翻译会将标题和可用的登录邮箱发送给 MyMemory，失败时可使用本机翻译。登录后译文同步至云端" data-tracker-title-translation="' + escapeHtml(article.id) + '" aria-live="polite">正在自动翻译…</p>' : '';
       var abstractText = article.abstract || '';
       var sourceUrl = article.url || (article.doi ? 'https://doi.org/' + article.doi : '');
       var isRead = article.is_read === true;
@@ -14449,7 +14497,7 @@
   /* ---------- URL 深链：#panel / #hotspots/<文件> ---------- */
   function syncHash(panel) {
     var h = '#' + panel;
-    try { sessionStorage.setItem('academic-workbench-last-panel', panel); } catch (err) {}
+    try { if (parent !== window && !parent.location.hash.includes('=')) parent.history.replaceState(null,'',h); } catch (err) {}
     if (location.hash !== h) {
       try { history.replaceState(null, '', h); } catch (err) { location.hash = panel; }
     }
@@ -14457,7 +14505,7 @@
 
   function getLastVisitedPanel() {
     var savedPanel = '';
-    try { savedPanel = sessionStorage.getItem('academic-workbench-last-panel') || ''; } catch (err) {}
+    try { savedPanel = parent.location.hash.slice(1) || ''; } catch (err) {}
     return $$('.nav-item').some(function (button) { return button.dataset.panel === savedPanel; }) ? savedPanel : 'dashboard';
   }
 
@@ -14765,7 +14813,7 @@
     window.addEventListener('pageshow', function () { pendingExitFlush = false; exitFlushStarted = false; });
     window.addEventListener('hashchange', applyHash);
     window.addEventListener('offline', function () {
-      setGlobalSaveState('离线 · 修改暂存本机，联网后重试', 'offline');
+      setGlobalSaveState('离线 · 修改仅在当前页面，联网保存前请勿关闭或刷新', 'offline');
     });
     window.addEventListener('online', function () {
       if(titleSync && !$('#trackerSyncRetry').hidden)$('#trackerSyncRetry').click();
@@ -14780,9 +14828,9 @@
         runAutoSave(key, slot.revision, slot.payload, slot.persist, true);
       });
       if (account) syncAndPullCloudData();
-      else if (!hasPendingAutoSave() && !hasUnsavedChanges()) setGlobalSaveState('本机模式 · 登录后可跨设备同步', 'idle');
+      else if (!hasPendingAutoSave() && !hasUnsavedChanges()) setGlobalSaveState('未登录 · 请先登录以保存内容', 'idle');
     });
-    if (navigator.onLine === false) setGlobalSaveState('离线 · 修改暂存本机，联网后重试', 'offline');
+    if (navigator.onLine === false) setGlobalSaveState('离线 · 修改仅在当前页面，联网保存前请勿关闭或刷新', 'offline');
   }
 
   // ===== 初始化 =====
@@ -14801,7 +14849,6 @@
     initPdfSelectionToolbar();
     initPdfImageLightbox();
     // 恢复未跑完的一轮专注（刷新/关标签都能接着跑），并先渲染一次面板
-    focusRestore();
     focusRenderAll();
     // 侧栏徽标预取：归档型面板计数启动即加载，不必等用户点进面板（本地轻接口）
     loadFrontier().catch(function () {});

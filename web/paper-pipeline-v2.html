@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="zh-CN"><head><script src="android-client.js?v=20261215-01"></script><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Research Hub · Academic Dashboard</title><script src="submission-deadlines.js?v=20261007-12"></script><link rel="stylesheet" href="revision-compare.css?v=20261112-01"><script src="vendor/diff-9.0.0.min.js"></script><script src="revision-compare-core.js?v=20261112-01"></script><script src="revision-compare.js?v=20261112-01"></script><style>@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap');
+<!DOCTYPE html><html lang="zh-CN"><head><script data-pipeline src="cloud-memory.js?v=20261221-08"></script><script src="android-client.js?v=20261215-01"></script><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Research Hub · Academic Dashboard</title><script src="submission-deadlines.js?v=20261007-12"></script><link rel="stylesheet" href="revision-compare.css?v=20261112-01"><script src="vendor/diff-9.0.0.min.js"></script><script src="revision-compare-core.js?v=20261112-01"></script><script src="revision-compare.js?v=20261112-01"></script><style>@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap');
 
 :root {
   --bg: #f5f7fb;
@@ -380,7 +380,7 @@ body { background:var(--bg); color:var(--text); }
 .progress-track, .progress-bar-bg { background:var(--progress-bg); }
 .next-action { background:var(--hover-bg); border-color:var(--line); }
 .theme-menu { background:var(--panel); border-color:var(--line); }
-</style><link rel="stylesheet" href="mobile-pipeline.css?v=20261215-02"></head><body><div class="app-shell"><aside class="sidebar"><div class="brand"><div class="brand-mark">R</div><div><div class="brand-title">RESEARCH HUB</div><div class="brand-subtitle">Academic Dashboard</div></div></div><nav class="nav"><button class="nav-item active" data-page="dashboard">⌂ <span>Dashboard</span><span class="mobile-tab">总览</span></button><button class="nav-item" data-page="research">📝 <span>在研论文</span><span class="mobile-tab">在研</span></button><button class="nav-item" data-page="submitted">📤 <span>在投论文</span><span class="mobile-tab">在投</span></button><button class="nav-item" data-page="revision">📑 <span>返修论文</span><span class="mobile-tab">返修</span></button><button class="nav-item" data-page="published">📚 <span>已发表论文</span><span class="mobile-tab">已发表</span></button></nav><div class="sidebar-footer"><div class="small-label">DATA SOURCE</div><div class="data-status"><span class="status-dot"></span> Browser localStorage</div><p>所有数据均保存在浏览器本地。</p><div class="small-label" style="margin-top:14px">DEVELOPER</div><p style="margin:0">Silencelight</p></div></aside><main class="main"><header class="topbar"><div><div class="eyebrow">PERSONAL RESEARCH MANAGEMENT</div><h1 id="page-title">科研总览</h1><p id="page-subtitle">集中查看论文进度、投稿状态与发表成果。</p></div><div class="topbar-right"><div class="status-bar"><div class="status-item"><strong id="statusResearch">0</strong><span>在研</span></div><div class="status-item"><strong id="statusSubmitted">0</strong><span>在投</span></div><div class="status-item"><strong id="statusPublished">0</strong><span>已发表</span></div><div class="clock-line" id="today"></div><div class="theme-wrap"><button class="theme-btn" onclick="toggleThemeMenu()">◐ 主题</button><div class="theme-menu" id="themeMenu"><button class="theme-option" data-theme="default" onclick="setTheme('default')"><span class="theme-dot" style="background:#5367e8"></span>Academic Blue</button><button class="theme-option" data-theme="graphite" onclick="setTheme('graphite')"><span class="theme-dot" style="background:#4b5563"></span>Graphite</button><button class="theme-option" data-theme="forest" onclick="setTheme('forest')"><span class="theme-dot" style="background:#2f7257"></span>Forest</button><button class="theme-option" data-theme="burgundy" onclick="setTheme('burgundy')"><span class="theme-dot" style="background:#8a465c"></span>Burgundy</button><button class="theme-option" data-theme="indigo" onclick="setTheme('indigo')"><span class="theme-dot" style="background:#5b57a6"></span>Indigo</button><button class="theme-option" data-theme="paper" onclick="setTheme('paper')"><span class="theme-dot" style="background:#75644c"></span>Warm Paper</button></div></div></div></div></header><section id="page-content"></section></main></div><script>
+</style><link rel="stylesheet" href="mobile-pipeline.css?v=20261215-02"></head><body><div class="app-shell"><aside class="sidebar"><div class="brand"><div class="brand-mark">R</div><div><div class="brand-title">RESEARCH HUB</div><div class="brand-subtitle">Academic Dashboard</div></div></div><nav class="nav"><button class="nav-item active" data-page="dashboard">⌂ <span>Dashboard</span><span class="mobile-tab">总览</span></button><button class="nav-item" data-page="research">📝 <span>在研论文</span><span class="mobile-tab">在研</span></button><button class="nav-item" data-page="submitted">📤 <span>在投论文</span><span class="mobile-tab">在投</span></button><button class="nav-item" data-page="revision">📑 <span>返修论文</span><span class="mobile-tab">返修</span></button><button class="nav-item" data-page="published">📚 <span>已发表论文</span><span class="mobile-tab">已发表</span></button></nav><div class="sidebar-footer"><div class="small-label">DATA SOURCE</div><div class="data-status"><span class="status-dot"></span> Supabase 云端</div><p>登录后同步到云端，关闭前请确认已保存。</p><div class="small-label" style="margin-top:14px">DEVELOPER</div><p style="margin:0">Silencelight</p></div></aside><main class="main"><header class="topbar"><div><div class="eyebrow">PERSONAL RESEARCH MANAGEMENT</div><h1 id="page-title">科研总览</h1><p id="page-subtitle">集中查看论文进度、投稿状态与发表成果。</p></div><div class="topbar-right"><div class="status-bar"><div class="status-item"><strong id="statusResearch">0</strong><span>在研</span></div><div class="status-item"><strong id="statusSubmitted">0</strong><span>在投</span></div><div class="status-item"><strong id="statusPublished">0</strong><span>已发表</span></div><div class="clock-line" id="today"></div><div class="theme-wrap"><button class="theme-btn" onclick="toggleThemeMenu()">◐ 主题</button><div class="theme-menu" id="themeMenu"><button class="theme-option" data-theme="default" onclick="setTheme('default')"><span class="theme-dot" style="background:#5367e8"></span>Academic Blue</button><button class="theme-option" data-theme="graphite" onclick="setTheme('graphite')"><span class="theme-dot" style="background:#4b5563"></span>Graphite</button><button class="theme-option" data-theme="forest" onclick="setTheme('forest')"><span class="theme-dot" style="background:#2f7257"></span>Forest</button><button class="theme-option" data-theme="burgundy" onclick="setTheme('burgundy')"><span class="theme-dot" style="background:#8a465c"></span>Burgundy</button><button class="theme-option" data-theme="indigo" onclick="setTheme('indigo')"><span class="theme-dot" style="background:#5b57a6"></span>Indigo</button><button class="theme-option" data-theme="paper" onclick="setTheme('paper')"><span class="theme-dot" style="background:#75644c"></span>Warm Paper</button></div></div></div></div></header><section id="page-content"></section></main></div><script>
 const DATA_EMBEDDED = {
   // ================================================================
   // 在研论文：正在写作、分析或修改中的论文
@@ -418,22 +418,22 @@ function renderPaperProjectLinks(paper) {
 
 // ================================================================
 // 【Crossref 引用次数设置】
-// 1. 在“已发表论文”页面的邮箱输入框中填写联系邮箱（保存在浏览器本地，
+// 1. 在“已发表论文”页面的邮箱输入框中填写联系邮箱（随工作台同步，
 //    不写死在 HTML 里，公开分享文件也不会泄露邮箱）；
 // 2. 英文论文 language="en" 且填写真实 DOI 后，页面会自动查询 Crossref；
 // 3. 中文论文 language="zh" 时不会请求 Crossref，只显示“非实时数据”；
-// 4. 查询结果会缓存在浏览器本地，避免重复请求。
+// 4. 查询结果会随工作台同步，避免重复请求。
 // ================================================================
 const CROSSREF_EMAIL_KEY = "research-hub-crossref-email";
 const CROSSREF_DELAY_MS = 350; // 礼貌访问：请求之间留出间隔
 const CROSSREF_CACHE_KEY = "research-hub-crossref-citations-v1";
 
 function getCrossrefEmail() {
-  try { return localStorage.getItem(CROSSREF_EMAIL_KEY) || ""; } catch (e) { return ""; }
+  try { return window.workbenchMemory.getItem(CROSSREF_EMAIL_KEY) || ""; } catch (e) { return ""; }
 }
 
 function setCrossrefEmail(v) {
-  try { localStorage.setItem(CROSSREF_EMAIL_KEY, (v || "").trim()); } catch (e) {}
+  try { window.workbenchMemory.setItem(CROSSREF_EMAIL_KEY, (v || "").trim()); } catch (e) {}
   const st = document.getElementById("emailStatus");
   if (st) st.textContent = (v || "").trim() ? "✓ 已保存" : "未设置";
 }
@@ -454,12 +454,12 @@ function normalizeDoi(doi) {
 }
 
 function getCitationCache() {
-  try { return JSON.parse(localStorage.getItem(CROSSREF_CACHE_KEY) || "{}"); }
+  try { return JSON.parse(window.workbenchMemory.getItem(CROSSREF_CACHE_KEY) || "{}"); }
   catch (e) { return {}; }
 }
 
 function setCitationCache(cache) {
-  try { localStorage.setItem(CROSSREF_CACHE_KEY, JSON.stringify(cache)); }
+  try { window.workbenchMemory.setItem(CROSSREF_CACHE_KEY, JSON.stringify(cache)); }
   catch (e) {}
 }
 
@@ -741,11 +741,11 @@ function renderResearchCard(p) {
 
 const UNASSIGNED_DATA_CODE_KEY = "research-hub-unassigned-data-code-v1";
 function getUnassignedDataCodeResources() {
-  try { const value = JSON.parse(localStorage.getItem(UNASSIGNED_DATA_CODE_KEY) || "[]"); return Array.isArray(value) ? value : []; }
+  try { const value = JSON.parse(window.workbenchMemory.getItem(UNASSIGNED_DATA_CODE_KEY) || "[]"); return Array.isArray(value) ? value : []; }
   catch (e) { return []; }
 }
 function saveUnassignedDataCodeResources(items) {
-  try { localStorage.setItem(UNASSIGNED_DATA_CODE_KEY, JSON.stringify(items)); } catch (e) {}
+  try { window.workbenchMemory.setItem(UNASSIGNED_DATA_CODE_KEY, JSON.stringify(items)); } catch (e) {}
 }
 function normalizeResourceTitle(value) { return String(value || "").trim().toLowerCase().replace(/\s+/g, " "); }
 function addMigratedResourceToPaper(paper, item) {
@@ -1102,11 +1102,11 @@ function bindFilters() {
 // 1. 点击空心圆 ○ 标记完成（再次点击取消），完成后变绿底白勾 ✓；
 // 2. ＋ 添加子阶段、✎ 重命名、✕ 删除；一级阶段用底部按钮添加；
 // 3. 最多支持三级阶段；勾选父级会级联勾选/取消所有子级；
-// 4. 所有修改自动保存在浏览器 localStorage，刷新后仍然保留。
+// 4. 修改通过工作台同步到云端。
 // ================================================================
 const STAGE_STORE_KEY = "research-hub-stages-v1";
 
-// 稳定内部键：卡片增删/拖拽重编号后，_key 保持不变，localStorage 数据不丢失
+// 稳定内部键：卡片增删/拖拽重编号后，_key 保持不变，window.workbenchMemory 数据不丢失
 function pkey(p) { return p._key || p.id; }
 function findPaperByKey(key) {
   return [...(DATA.research || []), ...(DATA.submitted || []), ...(DATA.published || [])]
@@ -1124,13 +1124,13 @@ function migrateStages(raw) {
 }
 
 function getStageStore() {
-  try { return JSON.parse(localStorage.getItem(STAGE_STORE_KEY) || "{}"); } catch (e) { return {}; }
+  try { return JSON.parse(window.workbenchMemory.getItem(STAGE_STORE_KEY) || "{}"); } catch (e) { return {}; }
 }
 
 function persistPaperStages(p, stages) {
   const store = getStageStore();
   store[pkey(p)] = stages;
-  try { localStorage.setItem(STAGE_STORE_KEY, JSON.stringify(store)); } catch (e) {}
+  try { window.workbenchMemory.setItem(STAGE_STORE_KEY, JSON.stringify(store)); } catch (e) {}
   p.stages = stages;
   touchPaper(p);
 }
@@ -1329,12 +1329,12 @@ function moveStage(id, fromPath, toPath, insertBefore) {
 // ================================================================
 // 【V1.4 双击行内编辑】目标期刊 / NEXT ACTION / 文件夹路径
 // 双击进入编辑，点击页面空白处或按 Enter 保存，Esc 取消。
-// 所有修改保存在 localStorage，刷新后仍然保留。
+// 所有修改保存在 window.workbenchMemory，刷新后仍然保留。
 // ================================================================
 const FIELD_STORE_KEY = "research-hub-fields-v1";
 
 function getFieldStore() {
-  try { return JSON.parse(localStorage.getItem(FIELD_STORE_KEY) || "{}"); } catch (e) { return {}; }
+  try { return JSON.parse(window.workbenchMemory.getItem(FIELD_STORE_KEY) || "{}"); } catch (e) { return {}; }
 }
 
 function getPaperField(p, field) {
@@ -1360,7 +1360,7 @@ function setPaperField(p, field, value) {
     store[pkey(p)].submissionCount = value.length;
     p.submissionCount = value.length;
   }
-  try { localStorage.setItem(FIELD_STORE_KEY, JSON.stringify(store)); } catch (e) {}
+  try { window.workbenchMemory.setItem(FIELD_STORE_KEY, JSON.stringify(store)); } catch (e) {}
   p[field] = value;
   touchPaper(p);
 }
@@ -1383,7 +1383,7 @@ function touchPaper(p) {
   const store = getFieldStore();
   store[pkey(p)] = store[pkey(p)] || {};
   store[pkey(p)].lastUpdated = p.lastUpdated;
-  try { localStorage.setItem(FIELD_STORE_KEY, JSON.stringify(store)); } catch (e) {}
+  try { window.workbenchMemory.setItem(FIELD_STORE_KEY, JSON.stringify(store)); } catch (e) {}
 }
 
 function editableText(p, field, cls = "") {
@@ -1443,7 +1443,7 @@ function commitEditField(span, input, p, field) {
         if (cdoi && !cdoi.includes("xxxx")) {
           const c = getCitationCache();
           delete c[cdoi];
-          try { localStorage.setItem(CROSSREF_CACHE_KEY, JSON.stringify(c)); } catch (e) {}
+          try { window.workbenchMemory.setItem(CROSSREF_CACHE_KEY, JSON.stringify(c)); } catch (e) {}
         }
       }
       if (field === "volumeIssue") {
@@ -1798,11 +1798,11 @@ function beginResubmission(p, history, nextJournal) {
 }
 
 function getCardStore() {
-  try { return JSON.parse(localStorage.getItem(CARD_STORE_KEY) || "{}"); } catch (e) { return {}; }
+  try { return JSON.parse(window.workbenchMemory.getItem(CARD_STORE_KEY) || "{}"); } catch (e) { return {}; }
 }
 
 function saveCardStore(store) {
-  try { localStorage.setItem(CARD_STORE_KEY, JSON.stringify(store)); } catch (e) {}
+  try { window.workbenchMemory.setItem(CARD_STORE_KEY, JSON.stringify(store)); } catch (e) {}
 }
 
 const ORIGINAL_ID = new WeakMap(); // 记录内建论文的原始编号，重编号后仍能正确识别删除项
@@ -2018,10 +2018,10 @@ function deletePaperCard(kind, key) {
   // 清理该卡片留下的阶段与字段缓存
   const stageStore = getStageStore();
   delete stageStore[key];
-  try { localStorage.setItem(STAGE_STORE_KEY, JSON.stringify(stageStore)); } catch (e) {}
+  try { window.workbenchMemory.setItem(STAGE_STORE_KEY, JSON.stringify(stageStore)); } catch (e) {}
   const fieldStore = getFieldStore();
   delete fieldStore[key];
-  try { localStorage.setItem(FIELD_STORE_KEY, JSON.stringify(fieldStore)); } catch (e) {}
+  try { window.workbenchMemory.setItem(FIELD_STORE_KEY, JSON.stringify(fieldStore)); } catch (e) {}
   saveCardStore(st);
   syncLists();
   render();
@@ -2169,7 +2169,7 @@ function moveToSubmitted(key) {
   const kept = fs[key] || {};
   const stageStore = getStageStore();
   delete stageStore[key];
-  try { localStorage.setItem(STAGE_STORE_KEY, JSON.stringify(stageStore)); } catch (e) {}
+  try { window.workbenchMemory.setItem(STAGE_STORE_KEY, JSON.stringify(stageStore)); } catch (e) {}
   delete fs[key];
   const nk = key; // 流转时沿用稳定键，研究项目关联不随论文阶段变化而失效。
   const np = NEW_CARD_TEMPLATES.submitted();
@@ -2179,7 +2179,7 @@ function moveToSubmitted(key) {
   np.authors = kept.authors != null ? kept.authors : (p.authors || []);
   np.filePath = kept.filePath != null ? kept.filePath : (p.filePath || "");
   fs[nk] = { title: np.title, authors: np.authors, filePath: np.filePath, attachmentKey: np.attachmentKey };
-  try { localStorage.setItem(FIELD_STORE_KEY, JSON.stringify(fs)); } catch (e) {}
+  try { window.workbenchMemory.setItem(FIELD_STORE_KEY, JSON.stringify(fs)); } catch (e) {}
   st.submitted = st.submitted || {};
   st.submitted.added = st.submitted.added || {};
   st.submitted.added[nk] = np;
@@ -2316,7 +2316,7 @@ function moveToPublished(key) {
   const kept = fs[key] || {};
   const stageStore = getStageStore();
   delete stageStore[key];
-  try { localStorage.setItem(STAGE_STORE_KEY, JSON.stringify(stageStore)); } catch (e) {}
+  try { window.workbenchMemory.setItem(STAGE_STORE_KEY, JSON.stringify(stageStore)); } catch (e) {}
   delete fs[key];
   const nk = key; // 保留从在研、在投延续的关联 ID。
   const np = NEW_CARD_TEMPLATES.published();
@@ -2329,7 +2329,7 @@ function moveToPublished(key) {
   np.journal = kept.currentJournal != null ? kept.currentJournal : (p.currentJournal || "");
   np.filePath = kept.filePath != null ? kept.filePath : (p.filePath || "");
   fs[nk] = { title: np.title, authors: np.authors, journal: np.journal, filePath: np.filePath, attachmentKey: np.attachmentKey, submissionFileRounds, submissionRevisionRounds };
-  try { localStorage.setItem(FIELD_STORE_KEY, JSON.stringify(fs)); } catch (e) {}
+  try { window.workbenchMemory.setItem(FIELD_STORE_KEY, JSON.stringify(fs)); } catch (e) {}
   st.published = st.published || {};
   st.published.added = st.published.added || {};
   st.published.added[nk] = np;
@@ -2497,8 +2497,8 @@ function empty(text) { return `<div class="empty">${text}</div>`; }
 function escapeHtml(value) { return String(value ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function updateStatusBar(){const r=document.getElementById("statusResearch"),s=document.getElementById("statusSubmitted"),p=document.getElementById("statusPublished");if(r)r.textContent=(DATA?.research||[]).length;if(s)s.textContent=(DATA?.submitted||[]).length;if(p)p.textContent=(DATA?.published||[]).length;}
 function updateClock(){const e=document.getElementById("today");if(!e)return;const n=new Date();e.textContent=n.toLocaleString("zh-CN",{month:"short",day:"numeric",weekday:"short",hour:"2-digit",minute:"2-digit",hour12:false});}
-function getSavedTheme(){try{return localStorage.getItem("research-hub-theme")||"default"}catch(e){return"default"}}
-function applyTheme(t){document.body.classList.remove("theme-graphite","theme-forest","theme-burgundy","theme-indigo","theme-paper");if(t!=="default")document.body.classList.add("theme-"+t);document.querySelectorAll(".theme-option").forEach(b=>b.classList.toggle("active",b.dataset.theme===t));try{localStorage.setItem("research-hub-theme",t)}catch(e){}}
+function getSavedTheme(){try{return window.workbenchMemory.getItem("research-hub-theme")||"default"}catch(e){return"default"}}
+function applyTheme(t){document.body.classList.remove("theme-graphite","theme-forest","theme-burgundy","theme-indigo","theme-paper");if(t!=="default")document.body.classList.add("theme-"+t);document.querySelectorAll(".theme-option").forEach(b=>b.classList.toggle("active",b.dataset.theme===t));try{window.workbenchMemory.setItem("research-hub-theme",t)}catch(e){}}
 function setTheme(t){applyTheme(t);document.getElementById("themeMenu")?.classList.remove("open")}
 function toggleThemeMenu(){document.getElementById("themeMenu")?.classList.toggle("open")}
 document.addEventListener("click",e=>{const w=document.querySelector(".theme-wrap");if(w&&!w.contains(e.target))document.getElementById("themeMenu")?.classList.remove("open")});
@@ -3120,7 +3120,7 @@ function showNotes(id) {
   alert((p.notes || "暂无备注") + (p.filePath ? "\n\n文件夹：\n" + p.filePath : ""));
 }
 </script>
-<script src="pipeline-save.js?v=20261029-02"></script>
+<script src="pipeline-save.js?v=20261221-08"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 /* Public client key only. Row Level Security protects every workspace row. */
@@ -3144,7 +3144,10 @@ function showNotes(id) {
       if (window.__academicPipelineFlushLocalWrites) window.__academicPipelineFlushLocalWrites();
       if (window.parent !== window) {
         if (typeof window.parent.__academicSavePipeline !== "function") throw new Error("工作台保存服务尚未就绪，请稍后重试");
-        return window.parent.__academicSavePipeline(window);
+        const stamp = window.parent.pipelinePending;
+        const result = await window.parent.__academicSavePipeline(window);
+        if (result.scope === 'cloud' && window.parent.pipelinePending === stamp) window.parent.pipelinePending = false;
+        return result;
       }
       if (!client) throw new Error("云端登录组件尚未就绪，请稍后重试");
       await sessionReady;
@@ -3163,12 +3166,19 @@ function showNotes(id) {
     return task;
   }
   window.__academicPipelineCloudSave = save;
-  function queueSave() { clearTimeout(timer); timer = setTimeout(() => save().catch(error => console.warn("论文管线自动同步失败", error.message)), 700); }
+  function queueSave() {
+    if (window.parent !== window) window.parent.pipelinePending = {};
+    clearTimeout(timer);
+    timer = setTimeout(() => save().catch(error => {
+      const status = document.getElementById('pipelineSaveStatus');
+      if (status) { status.dataset.state = 'error'; status.textContent = '未同步，请勿关闭页面。' + error.message; }
+    }),700);
+  }
   let initialized = false;
   document.addEventListener("DOMContentLoaded", () => { initialized = true; });
-  const originalSetItem = Storage.prototype.setItem;
-  Storage.prototype.setItem = function(key, value) {
-    const relevant = this === localStorage && STORE_KEYS.includes(key);
+  const originalSetItem = window.workbenchMemory.constructor.prototype.setItem;
+  window.workbenchMemory.constructor.prototype.setItem = function(key, value) {
+    const relevant = this === window.workbenchMemory && STORE_KEYS.includes(key);
     const previous = relevant ? this.getItem(key) : null;
     originalSetItem.call(this, key, value);
     if (initialized && relevant && previous !== String(value)) queueSave();
@@ -3183,8 +3193,8 @@ function showNotes(id) {
   style.textContent = ".cloud-auth{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:8px 11px;color:var(--text);font:inherit;cursor:pointer}.cloud-auth:hover{border-color:var(--accent)}.cloud-dialog{position:fixed;inset:0;background:rgba(8,15,27,.48);display:grid;place-items:center;z-index:999}.cloud-card{width:min(92vw,360px);background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.28)}.cloud-card h2{margin:0 0 8px;font-size:20px}.cloud-card p{font-size:13px;line-height:1.6;color:var(--muted)}.cloud-card input{box-sizing:border-box;width:100%;margin:7px 0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text)}.cloud-card button{margin-top:8px;padding:9px 12px;border-radius:8px;border:0;background:var(--accent);color:#fff;cursor:pointer}.cloud-card .cloud-cancel{background:transparent;color:var(--muted);margin-left:6px}.cloud-msg{min-height:18px;color:var(--accent);font-size:12px}";
   document.head.appendChild(style);
 
-  function snapshot() { const values = {}; STORE_KEYS.forEach(k => values[k] = localStorage.getItem(k)); return values; }
-  function apply(values) { STORE_KEYS.forEach(k => values[k] === null ? localStorage.removeItem(k) : localStorage.setItem(k, values[k])); }
+  function snapshot() { const values = {}; STORE_KEYS.forEach(k => values[k] = window.workbenchMemory.getItem(k)); return values; }
+  function apply(values) { STORE_KEYS.forEach(k => values[k] === null ? window.workbenchMemory.removeItem(k) : window.workbenchMemory.setItem(k, values[k])); }
   function updateButton() { const b = document.getElementById("cloudAuth"); if (b) b.textContent = session ? "已登录 · 同步" : "登录同步"; }
   async function loadCloud() {
     const { data, error } = await client.from("user_workspaces").select("payload").eq("user_id", session.user.id).maybeSingle();

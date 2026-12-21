@@ -8,7 +8,7 @@ const app = read('web/app.js'), html = read('web/workbench.html');
 const panels = [...html.matchAll(/class="nav-item[^"\n]*" data-panel="([^"]+)"/g)].map(match => match[1]);
 function navigation(saved, hash) {
   const calls = [];
-  const context = { RETIRED_PANELS: ['entertainment'], sessionStorage: { getItem() { return saved; } }, location: { hash }, switchPanel(panel) { calls.push(panel); },
+  const context = { RETIRED_PANELS: ['entertainment'], parent:{location:{hash:'#'+saved}}, location: { hash }, switchPanel(panel) { calls.push(panel); },
     $$(selector) { assert.equal(selector, '.nav-item'); return panels.map(panel => ({ dataset: { panel } })); },
     $(selector) { const match = selector.match(/data-panel="([^"]+)"/); return match && panels.includes(match[1]) ? {} : null; }
   };

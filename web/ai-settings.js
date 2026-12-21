@@ -217,7 +217,7 @@ window.aiSettings=(()=>{
       legacyRecord=false;
       return window.academicPreferences.set(ownerId,'ai',cloudFields(prefs));
     }
-    try{localStorage.setItem(storage,JSON.stringify(prefs));return true;}catch{return false;}
+    try{window.workbenchMemory.setItem(storage,JSON.stringify(prefs));return true;}catch{return false;}
   }
   function apply(){
     applyEngine(prefs.title);
@@ -305,7 +305,7 @@ window.aiSettings=(()=>{
       if(!by('lectureKey').value&&key(by('lectureProvider').value))by('lectureKey').placeholder='已配置，留空使用';
     }).catch(()=>{if(stamp===generation)by('vaultNotice').textContent='无法读取云端密钥状态，请刷新后再试。本次密钥仍可使用。';});
     storage='scholar-prefs-v1:'+(id||'guest');
-    try{prefs=JSON.parse(localStorage.getItem(storage))||{};}catch{prefs={};}
+    try{prefs=JSON.parse(window.workbenchMemory.getItem(storage))||{};}catch{prefs={};}
     legacyRecord=!!id&&!!(prefs.paper||prefs.title||prefs.models);
     if(![...ids,'4b','8b','auto'].includes(prefs.title))prefs.title=legacy;
     apply();

@@ -62,7 +62,8 @@ function createApiHarness(payload, options = {}) {
   }
 
   const localStorage = new Storage();
-  const window = {
+  localStorage.reset = () => { localStorage.values = Object.create(null); };
+  const window = { workbenchMemory:localStorage,
     fetch: async () => new Response('{}'),
     supabase: { createClient: () => client },
     __academicResearchTools: options.researchTools,

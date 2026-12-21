@@ -57,6 +57,7 @@ function fakeIndexedDb() {
   };
   return {
     records,
+    databases:async()=>[{name:'academic-workbench-autosaves'}],
     open() {
       const request = {};
       queueMicrotask(() => {
@@ -107,13 +108,19 @@ function makeContext(email) {
   };
   vm.createContext(context);
   vm.runInContext(helperSource, context);
+  context.seedLegacy = (key,slot) => {
+    const id = email+'|'+key;
+    slot.draftUpdatedAt = slot.revision;
+    context.window.indexedDB.records.set(id,{id,key,account:email,payload:slot.payload,updatedAt:slot.revision});
+    context.legacyDraftsPresent = true;
+  };
   return context;
 }
 
 test('pending drafts are isolated by signed-in account', async () => {
   const context = makeContext('researcher@example.com');
   const slot = { revision: 1, payload: { id: 'v1', name: 'Treatment' }, dirty: true };
-  await context.persistAutoSaveDraft('variable:v1', slot);
+  context.seedLegacy('variable:v1', slot);
 
   assert.equal((await context.listAutoSaveDrafts('researcher@example.com')).length, 1);
   assert.equal((await context.listAutoSaveDrafts('another@example.com')).length, 0);
@@ -122,11 +129,11 @@ test('pending drafts are isolated by signed-in account', async () => {
 test('successful older save cannot remove a newer pending revision', async () => {
   const context = makeContext('researcher@example.com');
   const slot = { revision: 1, payload: { id: 'v1', name: 'Old' }, dirty: true };
-  await context.persistAutoSaveDraft('variable:v1', slot);
-  const oldRevisionAt = slot.draftRevisionTimes[1];
+  context.seedLegacy('variable:v1', slot);
+  const oldRevisionAt = slot.draftUpdatedAt;
   slot.revision = 2;
   slot.payload = { id: 'v1', name: 'New' };
-  await context.persistAutoSaveDraft('variable:v1', slot);
+  context.seedLegacy('variable:v1', slot);
 
   await context.removeSyncedAutoSaveDraft('researcher@example.com', 'variable:v1', oldRevisionAt);
   const pending = await context.listAutoSaveDrafts('researcher@example.com');
@@ -136,7 +143,7 @@ test('successful older save cannot remove a newer pending revision', async () =>
 
 test('a pending draft restores and starts its module persistence function', async () => {
   const context = makeContext('researcher@example.com');
-  await context.persistAutoSaveDraft('variable:v1', {
+  context.seedLegacy('variable:v1', {
     revision: 1,
     payload: { id: 'v1', name: 'Recovered variable' },
     dirty: true
@@ -173,7 +180,7 @@ for (const mode of ['online','offline','switch']) {
     c.fire();
     await slot.cloudQueue;
     assert.equal(calls, mode === 'switch' ? 0 : 1);
-    assert.equal((await c.listAutoSaveDrafts(c.account.email)).length, mode === 'online' ? 0 : 1);
+    assert.equal((await c.listAutoSaveDrafts(c.account.email)).length, 0);
   });
 }
 

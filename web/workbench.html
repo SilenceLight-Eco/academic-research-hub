@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+<script src="scholar-envelope.js?v=20261221-08"></script>
+<script src="cloud-memory.js?v=20261221-08"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>学术工作台</title>
@@ -8,7 +10,7 @@
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#174e4a">
-  <link rel="stylesheet" href="style.css?v=20261221-07">
+  <link rel="stylesheet" href="style.css?v=20261221-08">
   <link rel="stylesheet" href="mobile-layout.css?v=20261215-02">
   <style>.sidebar-nav .retired-content{display:none!important}</style>
 </head>
@@ -199,7 +201,7 @@
         <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a8 6 0 0 1 16 0v1"/></svg>我的
       </button>
       <div class="topbar-right">
-        <span class="global-save-state" id="globalSaveState" data-state="idle" role="status" aria-live="polite"><i></i><span>本机模式 · 登录后可跨设备同步</span><small id="syncSaveDetails"></small></span>
+        <span class="global-save-state" id="globalSaveState" data-state="idle" role="status" aria-live="polite"><i></i><span>纯云端模式 · 正在检查登录状态</span><small id="syncSaveDetails"></small></span>
         <button type="button" id="syncRetry" class="sync-retry" hidden>立即重试</button>
         <button class="backup-open-button" id="backupOpen" type="button">数据备份</button>
         <button class="topbar-search" id="cmdkOpen" title="打开命令面板" aria-label="搜索与跳转">
@@ -339,7 +341,7 @@
       <!-- Research Hub paper pipeline -->
       <section class="panel" id="panel-research-hub">
         <div class="research-hub-frame-wrap">
-          <iframe class="research-hub-frame" src="paper-pipeline-v2.html?v=20261215-02" title="Research Hub paper pipeline" loading="lazy"></iframe>
+          <iframe class="research-hub-frame" src="paper-pipeline-v2.html?v=20261221-08" title="Research Hub paper pipeline" loading="lazy"></iframe>
         </div>
       </section>
 
@@ -694,10 +696,12 @@
         <div class="tracker-zotero-overlay" id="trackerEasyScholarOverlay" hidden>
           <form class="tracker-zotero-dialog" id="trackerEasyScholarForm" role="dialog" aria-modal="true" aria-labelledby="trackerEasyScholarTitle">
             <h3 id="trackerEasyScholarTitle">EasyScholar 期刊分区</h3>
-            <p>输入 EasyScholar Open API Secret Key 后，可在论文标题下方查询 SCI/JCR、SSCI 和中科院分区；查询结果也会显示在论文详情页。密钥只保存在此浏览器，并在查询时通过 Supabase 转发；免费版与订阅额度以 EasyScholar 官方说明为准。</p>
-            <label>Open API Secret Key<input id="trackerEasyScholarKey" type="password" autocomplete="new-password" required placeholder="在 EasyScholar 用户后台 → 开放接口 获取"></label>
+            <p>输入 EasyScholar Open API Secret Key 后，可在论文标题下方查询 SCI/JCR、SSCI 和中科院分区；查询结果也会显示在论文详情页。密钥用独立口令加密后同步，查询时通过 Supabase 转发；免费版与订阅额度以 EasyScholar 官方说明为准。</p>
+            <label>Open API Secret Key<input id="trackerEasyScholarKey" type="password" autocomplete="off" maxlength="512" placeholder="首次填写，解锁时留空"></label>
+            <label>独立加密口令<input id="scholarPass" type="password" autocomplete="off" minlength="12" required placeholder="至少 12 位，请勿使用登录密码"></label>
+            <p id="scholarHint"></p>
             <p><a href="https://www.easyscholar.cc/console/user/open" target="_blank" rel="noopener">打开 EasyScholar 开放接口页面</a> · <a href="https://www.easyscholar.cc/" target="_blank" rel="noopener">查看官方定价和数据说明</a></p>
-            <div class="tracker-zotero-actions"><button type="button" id="trackerEasyScholarCancel">取消</button><button type="submit">保存密钥</button></div>
+            <div class="tracker-zotero-actions"><button type="button" id="trackerEasyScholarCancel">取消</button><button type="submit">保存或解锁</button></div>
           </form>
         </div>
       </section>
@@ -1731,21 +1735,21 @@
 <script src="r2-attachments.js?v=20261215-01"></script>
 <script src="sync-network.js?v=20261215-01"></script>
 <script src="research-tools.js?v=20261215-01"></script>
-<script src="cloud-drafts.js?v=20261221-07"></script>
-<script src="storage-panel.js?v=20261221-07"></script>
-<script src="static-api.js?v=20261221-07"></script>
+<script src="cloud-drafts.js?v=20261221-08"></script>
+<script src="storage-panel.js?v=20261221-08"></script>
+<script src="static-api.js?v=20261221-08"></script>
 <script src="reference-export.js?v=20260927-01"></script>
 <script src="submission-deadlines.js?v=20261007-12"></script>
   <script src="attachment-bulk.js?v=20261215-01"></script>
   <script src="knowledge-images.js?v=20261215-01"></script>
   <script src="scholar-ai.js?v=7"></script>
-  <script src="ai-settings.js?v=6"></script>
+  <script src="ai-settings.js?v=20261221-08"></script>
   <script src="lecture.js?v=6"></script>
   <script src="title-sync.js?v=1"></script>
   <script src="vendor/diff-9.0.0.min.js"></script>
-  <script src="history-selection.js?v=20261221-07"></script>
-  <script src="history-diff.js?v=20261221-07"></script>
-  <script src="app.js?v=20261221-07"></script>
+  <script src="history-selection.js?v=20261221-08"></script>
+  <script src="history-diff.js?v=20261221-08"></script>
+  <script src="app.js?v=20261221-08"></script>
   <script src="attachments.js?v=20261215-01"></script>
 </body>
 </html>

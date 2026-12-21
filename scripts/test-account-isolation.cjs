@@ -14,6 +14,7 @@ function harness({ user = 'A', rows = {}, storage = {} } = {}) {
   const values = new Map(Object.entries(storage)), events = [], callbacks = [], timers = new Map(), writes = [], reads = [];
   const records = new Map(Object.entries(structuredClone(rows)).map(([id, payload]) => [id, { payload, updated_at: '2026-11-01T00:00:00Z' }]));
   class Storage {
+    reset() { values.clear(); }
     getItem(key) { return values.get(key) ?? null; }
     setItem(key, value) { values.set(key, String(value)); }
     removeItem(key) { values.delete(key); }
@@ -59,6 +60,7 @@ function harness({ user = 'A', rows = {}, storage = {} } = {}) {
   const context = { window, Storage, localStorage, Response, Request, Headers, URL, console,
     CustomEvent: class { constructor(type) { this.type = type; } }, location: { href: 'https://example.test/' },
     setTimeout: fn => { const id = timers.size + 1; timers.set(id, fn); return id; }, clearTimeout: id => timers.delete(id) };
+  window.workbenchMemory = localStorage;
   vm.runInNewContext(source, context);
   return { preferences:window.academicPreferences, values, events, records, writes, reads, localStorage,
     request: async (url, body) => (await window.fetch(url, body ? { method: 'POST', body: JSON.stringify(body) } : undefined)).json(),
@@ -81,16 +83,15 @@ test('logout then new-account login never displays or uploads the previous accou
   await h.request('/api/sync', { data: { todos: [], journal: [], researchHub: {} } });
   assert.doesNotMatch(JSON.stringify(h.records.get('B').payload), /A private paper|A local edit|A todo/);
   assert.deepEqual(h.records.get('A').payload, original);
-  assert.ok([...h.values.keys()].some(key => key.startsWith('academic-workbench-isolated-cache-v1:A:')));
+  assert.doesNotMatch(JSON.stringify([...h.values]),/A private paper|A local edit/);
 });
 
-test('old unowned local data is preserved separately, never adopted by an empty new account', async () => {
+test('old unowned memory is discarded, never adopted by an empty new account', async () => {
   const h = harness({ user: 'B', storage: papers('Unclaimed private draft') });
   await h.request('/api/sync');
   await h.request('/api/variable-library', { action: 'create', role: '控制变量' });
   assert.doesNotMatch(JSON.stringify(h.records.get('B')), /Unclaimed private draft/);
-  const recovery = [...h.values].find(([key]) => key.startsWith('academic-workbench-isolated-cache-v1:unclaimed:'));
-  assert.match(recovery[1], /Unclaimed private draft/);
+  assert.doesNotMatch(JSON.stringify([...h.values]),/Unclaimed private draft/);
 });
 
 test('missing keys in an authoritative workspace clear obsolete browser keys', async () => {
