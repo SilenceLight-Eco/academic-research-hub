@@ -13,7 +13,7 @@ window.initLecture = function(download) {
     get('Cloud').hidden=local;get('Local').hidden=!local;
     get('Key').value='';get('Consent').checked=false;
     get('Model').value=window.aiSettings.model(id);
-    get('Key').placeholder=window.aiSettings.key(id)?'已配置，留空使用本次会话密钥':'仅本次请求使用，请使用限额密钥';
+    get('Key').placeholder=window.aiSettings.key(id)?'已配置，留空使用':'仅本次请求使用，请使用限额密钥';
     get('Vendor').textContent=id==='custom'?(window.aiSettings.base()||'尚未配置的自定义接口'):ai.providers[id][0];
     if(id==='custom'&&!window.aiSettings.key(id))get('Key').placeholder='本机无鉴权服务可留空';
     say('');

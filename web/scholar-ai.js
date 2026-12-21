@@ -75,15 +75,29 @@
     const path=url.pathname.replace(/\/+$/,'').replace(/\/chat\/completions$/,'');
     return {url:url.origin+(path||'/v1')+'/chat/completions',loopback};
   }
+  function vaultProvider(id,base){
+    if(id!=='custom')return id;
+    return ({'https://api.siliconflow.cn/v1':'siliconflow','https://openrouter.ai/api/v1':'openrouter'})[base]||'';
+  }
+  function send(id,base,key,model,url,options){
+    if(typeof key!=='object'||!key)return fetch(url,options);
+    if(!key.owner||key.provider!==vaultProvider(id,base))throw Error('密钥与目标接口不匹配');
+    return window.academicVault(key.owner,{
+      action:options.method==='GET'?'models':'run',provider:key.provider,model,
+      body:options.body?JSON.parse(options.body):undefined
+    },options.signal).then(data=>({
+      ok:!data.upstream,status:data.upstream||200,json:async()=>data.result||{}
+    }));
+  }
   async function listModels(base,key,signal){
     const endpoint=customEndpoint(base);
     const url=endpoint.url.slice(0,-'chat/completions'.length)+'models';
     let response;
     try{
-      response=await fetch(url,{method:'GET',signal,credentials:'omit',redirect:'error',cache:'no-store',
+      response=await send('custom',base,key,null,url,{method:'GET',signal,credentials:'omit',redirect:'error',cache:'no-store',
         headers:key?{Authorization:'Bearer '+key}:{}});
     }catch(err){
-      if(signal.aborted)throw err;
+      if(signal?.aborted)throw err;
       throw Error('无法连接，请检查地址、网络和浏览器跨域权限');
     }
     if(response.status===404||response.status===405)throw Error('此接口未提供 /models，请核对地址');
@@ -128,7 +142,7 @@
   }
   async function chat(id,model,key,prompt,text,signal,max_tokens=16000,base){
     const url=id==='custom'?validateCustom(base,model,key):endpoints[id];
-    const response=await fetch(url,{
+    const response=await send(id,base,key,model,url,{
       method:'POST',signal,redirect:'error',credentials:'omit',
       headers:{...(key?{Authorization:'Bearer '+key}:{}),'Content-Type':'application/json'},
       body:JSON.stringify({model,max_tokens,messages:[
@@ -165,7 +179,7 @@
       if(provider==='claude')body.messages[0].content=prompt;
       if(provider==='gemini')body.contents[0].parts=[{text:prompt}];
     }
-    const response=await fetch(url,{method:'POST',signal,redirect:'error',headers,body:JSON.stringify(body)});
+    const response=await send(provider,'',key,model,url,{method:'POST',signal,redirect:'error',headers,body:JSON.stringify(body)});
     if(!response.ok)throw await requestError(response);
     const r=await response.json();
     let md;
@@ -203,5 +217,5 @@
       throw err;
     }
   }
-  window.scholarAI={listModels,customEndpoint,validateCustom,probe,providers,local,lecture,cloud,textProvider,textLecture,translate};
+  window.scholarAI={vaultProvider,listModels,customEndpoint,validateCustom,probe,providers,local,lecture,cloud,textProvider,textLecture,translate};
 })();

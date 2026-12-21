@@ -19,17 +19,72 @@ window.aiSettings=(()=>{
   </style>
   <h2 id="aiHeading">AI 设置</h2>
   <div class="pair"><label>论文讲解<select id="aiPaper"></select></label><label>标题翻译<select id="aiTitles"></select></label></div>
-  <p>登录后同步默认模型、模型名称和预设地址。自填地址与密钥仅在当前页面使用，刷新或切换账号后请重新填写。</p>
+  <p>登录后同步默认模型、模型名称和预设地址。密钥默认仅本次使用。点击「保存到云端」后加密保存，使用时请求经工作台服务器转发。自填地址及本机接口不托管密钥。</p>
   <p>测试会翻译固定短语 Economic growth，不发送论文。云端测试可能产生少量费用，成功仅代表文本调用可用。</p>
+  <p role="status" id="vaultNotice"></p>
   <div id="aiRows"></div>
   <label id="aiPermission"><input type="checkbox" id="aiAgree"> 允许本次会话自动将待译标题发送至所选 API，可能产生费用。</label>
   <p role="status" id="aiNotice"></p>
-  <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" id="aiClear">清除密钥</button><button type="button" style="margin-left:auto" id="aiClose">取消</button><button type="button" class="save" id="aiApply">保存设置</button></div>`;
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" id="aiClear">清除本次密钥</button><button type="button" style="margin-left:auto" id="aiClose">取消</button><button type="button" class="save" id="aiApply">保存设置</button></div>`;
   dialog.setAttribute('aria-labelledby','aiHeading');
   document.body.append(dialog);
   let keys={},prefs={},storage,applyEngine,legacy='auto',enabled=false;
   const model=id=>prefs.models?.[id]||ai.providers[id][1];
-  const key=id=>keys[id]||'';
+  let hosted=new Set(),generation=0,vaultReady=false;
+  const remote=(id,address)=> {
+    const provider=ai.vaultProvider(id,address);
+    return hosted.has(provider)?{owner:ownerId,provider}:'';
+  };
+  const key=id=>keys[id]||remote(id,base());
+  const draftKey=id=>(id!=='custom'||sameBase()?keys[id]:'')||remote(id,draftBase());
+  function refreshVault(){
+    for(const id of ids){
+      const row=by('vault-'+id);
+      if(!row)continue;
+      row.hidden=!ownerId||!window.academicVault||!ai.vaultProvider(id,draftBase());
+      row.children[0].disabled=row.children[1].disabled=!vaultReady||row.dataset.busy==='1';
+      row.children[1].hidden=!remote(id,draftBase());
+      row.children[2].textContent=remote(id,draftBase())?'已托管':'';
+    }
+  }
+  function vaultControls(id){
+    const row=document.createElement('div');
+    row.id='vault-'+id;
+    row.hidden=true;
+    row.innerHTML='<button type="button">保存到云端</button> <button type="button">删除云端密钥</button> <span role="status"></span>';
+    by('aiRows').append(row);
+    const [save,remove,status]=row.children;
+    async function update(action){
+      const provider=ai.vaultProvider(id,draftBase()),owner=ownerId;
+      const input=by('secret-'+id);
+      const secret=input.value.trim()||(id!=='custom'||sameBase()?keys[id]:'');
+      if(!provider||!owner)return;
+      if(action==='save'&&!secret){status.textContent='请先输入密钥';return;}
+      if(action==='remove'&&!confirm('删除该服务商的云端密钥？所有设备将停止使用它。'))return;
+      if(action==='save'&&hosted.has(provider)&&!confirm('替换该服务商现有的云端密钥？'))return;
+      const stamp=generation;
+      row.dataset.busy='1';
+      save.disabled=remove.disabled=true;
+      status.textContent='处理中…';
+      try{
+        const result=await window.academicVault(owner,{action,provider,secret:action==='save'?secret:undefined});
+        if(!result.ok)throw Error();
+        if(owner!==ownerId||stamp!==generation)return;
+        if(action==='save')hosted.add(provider);else hosted.delete(provider);
+        if(provider===ai.vaultProvider(id,base()))delete keys[id];
+        if(provider===ai.vaultProvider(id,draftBase())&&(!input.value||input.value.trim()===secret)){
+          input.value='';input.placeholder=action==='save'?'已托管，留空使用':'API Key';
+          input.dispatchEvent(new Event('input'));
+        }
+        refreshVault();
+        if(stamp===generation&&provider===ai.vaultProvider(id,draftBase()))status.textContent=action==='save'?'已加密保存':'已删除';
+      }catch{if(owner===ownerId)status.textContent='操作失败，请检查登录、密钥及云端服务';}
+      finally{row.dataset.busy='';save.disabled=remove.disabled=!vaultReady;}
+    }
+    save.onclick=()=>update('save');
+    remove.onclick=()=>update('remove');
+    if(id==='custom')by('customBase').addEventListener('input',refreshVault);
+  }
   const base=()=>prefs.base||'';
   const draftBase=()=>by('customBase').value.trim();
   const sameBase=()=>draftBase()===base();
@@ -71,7 +126,7 @@ window.aiSettings=(()=>{
     const button=by('fetchModels'),status=by('modelStatus'),choices=by('modelChoices');
     const list=by('modelList'),filter=by('modelFilter'),model=by('model-custom');
     const secret=by('secret-custom'),preset=by('customPreset');
-    const credential=()=>secret.value.trim()||(sameBase()?key('custom'):'');
+    const credential=()=>secret.value.trim()||draftKey('custom');
     let active,ids=[];
     function reset(){
       active?.abort();
@@ -208,7 +263,7 @@ window.aiSettings=(()=>{
       status.textContent='正在测试 '+label+'…';
       try{
         await ai.probe(id,local?id:by('model-'+id).value.trim()||ai.providers[id][1],
-          local?'':by('secret-'+id).value.trim()||(id==='custom'&&!sameBase()?'':key(id)),token.signal,draftBase());
+          local?'':by('secret-'+id).value.trim()||draftKey(id),token.signal,draftBase());
         if(active!==token)return;
         status.dataset.result='ok';
         status.textContent='连接成功';
@@ -238,6 +293,17 @@ window.aiSettings=(()=>{
     if(!applyEngine)return;
     dialog.close();wipe();
     ownerId=id;
+    hosted.clear();vaultReady=false;
+    by('vaultNotice').textContent=id&&window.academicVault?'正在读取云端密钥状态…':'';
+    const stamp=++generation;
+    refreshVault();
+    if(id&&window.academicVault)window.academicVault(id,{action:'list'}).then(result=>{
+      if(stamp!==generation||ownerId!==id)return;
+      hosted=new Set(result.providers);vaultReady=true;
+      by('vaultNotice').textContent='';
+      refreshVault();
+      if(!by('lectureKey').value&&key(by('lectureProvider').value))by('lectureKey').placeholder='已配置，留空使用';
+    }).catch(()=>{if(stamp===generation)by('vaultNotice').textContent='无法读取云端密钥状态，请刷新后再试。本次密钥仍可使用。';});
     storage='scholar-prefs-v1:'+(id||'guest');
     try{prefs=JSON.parse(localStorage.getItem(storage))||{};}catch{prefs={};}
     legacyRecord=!!id&&!!(prefs.paper||prefs.title||prefs.models);
@@ -260,6 +326,7 @@ window.aiSettings=(()=>{
       by('model-'+id).value=model(id);
       by('secret-'+id).placeholder=key(id)?'已设置，留空保留':'API Key（可选）';
     }
+    refreshVault();
     dialog.showModal();
   }
   function init(owner,old,callback){
@@ -275,6 +342,7 @@ window.aiSettings=(()=>{
         row.className='pair';
         row.innerHTML=`<label>${label}<input id="model-${id}" autocomplete="off"></label><label>密钥<input type="password" autocomplete="off" id="secret-${id}"></label>`;
         by('aiRows').append(row);
+        vaultControls(id);
       }
       if(id==='custom')modelPicker();
       addProbe(id,label);
@@ -288,7 +356,7 @@ window.aiSettings=(()=>{
       resetProbes.forEach(reset=>reset());
       dialog.querySelectorAll('input[type=password]').forEach(el=>el.value='');
     };
-    by('aiClear').onclick=()=>{wipe();apply();open();by('aiNotice').textContent='密钥已清除，云端 AI 标题翻译已暂停。';};
+    by('aiClear').onclick=()=>{wipe();apply();open();by('aiNotice').textContent='已清除本次密钥并暂停自动翻译，云端密钥保留。';};
     by('aiApply').onclick=()=>{
       const title=by('aiTitles').value,models={},next={...keys};
       if(!sameBase())delete next.custom;
@@ -301,10 +369,10 @@ window.aiSettings=(()=>{
         if(draftBase()||next.custom||title==='custom'||by('aiPaper').value==='custom'){
           ai.customEndpoint(draftBase());
           if(!models.custom)throw Error('请填写自定义模型名称');
-          if(title==='custom'&&by('aiAgree').checked)ai.validateCustom(draftBase(),models.custom,next.custom);
+          if(title==='custom'&&by('aiAgree').checked)ai.validateCustom(draftBase(),models.custom,next.custom||remote('custom',draftBase()));
         }
       }catch(err){by('aiNotice').textContent=err.message;return;}
-      if(title!=='custom'&&ids.includes(title)&&by('aiAgree').checked&&!next[title]){
+      if(title!=='custom'&&ids.includes(title)&&by('aiAgree').checked&&!next[title]&&!remote(title,draftBase())){
         by('aiNotice').textContent='请填写 '+ai.providers[title][0]+' 的密钥。';return;
       }
       prefs={base:draftBase(),models,title,paper:by('aiPaper').value};

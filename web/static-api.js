@@ -19,6 +19,17 @@
       ? String(result.data.session.user.email || '')
       : '';
   };
+  window.academicVault = async function(owner,payload,signal){
+    const session=(await client.auth.getSession()).data.session;
+    if(!owner||session?.user?.id!==owner)throw Error('请重新登录工作台');
+    const r=await window.__nativeFetch(url+'/functions/v1/ai-vault',{
+      method:'POST',signal:signal||AbortSignal.timeout(15000),redirect:'error',credentials:'omit',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token,apikey:key},
+      body:JSON.stringify(payload)
+    });
+    if(!r.ok)throw Error(r.status===401?'登录已失效，请重新登录':r.status===400?'请检查密钥或模型格式':'云端密钥服务暂不可用');
+    return r.json();
+  };
   window.__academicJournalTracker = async function (payload) {
     var sessionResult = await client.auth.getSession();
     var session = sessionResult && sessionResult.data && sessionResult.data.session;
