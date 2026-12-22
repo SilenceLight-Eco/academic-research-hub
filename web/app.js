@@ -1121,6 +1121,7 @@
     var previousDraftAccount = autoSaveDraftAccountKey();
     var previousReviewAccount = account && account.id;
     account = user || null;
+    window.memberAdmin?.account(account?.id || null);
     if (previousReviewAccount !== (account && account.id)) {
       Object.values(autoSaveSlots).forEach(function (slot) {
         clearTimeout(slot.timer); clearTimeout(slot.draftTimer); clearTimeout(slot.cloudTimer);
@@ -1195,13 +1196,25 @@
 
   function openAuth() { $('#authModal').hidden = false; $('#authForgot').hidden = registering; $('#authEmail').focus(); }
   function closeAuth() { $('#authModal').hidden = true; $('#authError').hidden = true; }
+  var approvedEmail = '';
+  function registrationStep(approved) {
+    var password = $('#authPassword');
+    password.disabled = registering && !approved;
+    password.closest('label').hidden = password.disabled;
+    password.value = '';
+    password.autocomplete = registering ? 'new-password' : 'current-password';
+    $('#authTitle').textContent = registering ? (approved ? '设置账号密码' : '申请注册') : '登录并同步';
+    $('#authHint').textContent = registering ? (approved ? '邮箱已获批准，请设置至少 10 位的密码。' : '首次提交邮箱申请。管理员同意后，返回这里用相同邮箱继续注册。') : '登录后可在不同设备查看你的工作台数据。';
+    $('#authSubmit').textContent = registering ? (approved ? '创建账号' : '提交申请 / 查询进度') : '登录';
+    $('#authSwitch').textContent = registering ? '已有账号？登录' : '没有账号？申请注册';
+    $('#authForgot').hidden = registering;
+    $('#authError').hidden = true;
+    $('#authError').style.color = '';
+  }
   function toggleAuthMode() {
     registering = !registering;
-    $('#authTitle').textContent = registering ? '创建同步账号' : '登录并同步';
-    $('#authSubmit').textContent = registering ? '创建账号' : '登录';
-    $('#authSwitch').textContent = registering ? '已有账号？登录' : '没有账号？创建账号';
-    $('#authPassword').autocomplete = registering ? 'new-password' : 'current-password';
-    $('#authForgot').hidden = registering;
+    approvedEmail = '';
+    registrationStep(false);
   }
 
   function requestPasswordReset() {
@@ -1585,10 +1598,22 @@
   function submitAuth(event) {
     event.preventDefault();
     var error = $('#authError'); error.hidden = true;
+    var email = $('#authEmail').value.trim().toLowerCase();
+    error.style.color = '';
+    if (registering && (!approvedEmail || approvedEmail !== email)) {
+      $('#authSubmit').disabled = true;
+      return Promise.resolve().then(function () { return window.memberAdmin.apply(email); }).then(function (approved) {
+        if (!registering || $('#authEmail').value.trim().toLowerCase() !== email) return;
+        if (approved) { approvedEmail = email; registrationStep(true); $('#authPassword').focus(); return; }
+        error.textContent = '申请已提交，请联系管理员确认。批准后用相同邮箱再次查询。已有账号请直接登录。';
+        error.style.color = 'var(--accent)'; error.hidden = false;
+      }).catch(function () { error.textContent = '申请失败，请检查邮箱或稍后重试。'; error.hidden = false; })
+        .finally(function () { $('#authSubmit').disabled = false; });
+    }
     api(registering ? '/api/auth/register' : '/api/auth/login', { method: 'POST', body: JSON.stringify({ email: $('#authEmail').value, password: $('#authPassword').value }) })
       .then(function (result) {
         if (!result.ok) throw new Error(result.error || '登录失败');
-        if (result.requiresConfirmation) { error.textContent = '注册成功，请前往邮箱完成验证后再登录。'; error.hidden = false; return; }
+        if (result.requiresConfirmation) { if (registering) toggleAuthMode(); error.style.color = 'var(--accent)'; error.textContent = '注册成功，请前往邮箱完成验证后再登录。'; error.hidden = false; return; }
         if (window.__academicStaticAccountIsolation) { location.reload(); return; }
         setAccount(result.user); closeAuth();
         return api('/api/sync').then(function (sync) {
@@ -8532,6 +8557,9 @@
     $('#authClose').addEventListener('click', closeAuth);
     $('#authModalBackdrop').addEventListener('click', closeAuth);
     $('#authSwitch').addEventListener('click', toggleAuthMode);
+    $('#authEmail').addEventListener('input', function () {
+      if (registering) { approvedEmail = ''; registrationStep(false); }
+    });
     $('#authForgot').addEventListener('click', requestPasswordReset);
     $('#authForm').addEventListener('submit', submitAuth);
     $('#changePasswordButton').addEventListener('click', openPasswordModal);

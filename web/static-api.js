@@ -20,6 +20,7 @@
       ? String(result.data.session.user.email || '')
       : '';
   };
+  if (window.createMemberAdmin) window.memberAdmin = window.createMemberAdmin(client);
   if (window.createDraftStore) window.cloudDrafts = window.createDraftStore(client);
   if (window.createStoragePanel) window.academicStoragePanel = window.createStoragePanel(client, window.cloudDrafts,
     owner => owner === cacheOwner ? workspaceBasePayload : null);

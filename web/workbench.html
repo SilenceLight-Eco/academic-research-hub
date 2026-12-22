@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script src="scholar-envelope.js?v=20261221-08"></script>
-<script src="cloud-memory.js?v=20261221-08"></script>
+<script src="scholar-envelope.js?v=20261221-09"></script>
+<script src="cloud-memory.js?v=20261221-09"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>学术工作台</title>
@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#174e4a">
-  <link rel="stylesheet" href="style.css?v=20261221-08">
+  <link rel="stylesheet" href="style.css?v=20261221-09">
   <link rel="stylesheet" href="mobile-layout.css?v=20261215-02">
   <style>.sidebar-nav .retired-content{display:none!important}</style>
 </head>
@@ -212,6 +212,7 @@
         <button class="account-button" id="accountButton" type="button">登录同步</button>
         <div class="account-menu" id="accountMenu" hidden>
           <div class="account-menu-email" id="accountMenuEmail"></div>
+          <button type="button" id="memberOpen" hidden>管理后台</button>
           <button type="button" id="changePasswordButton">修改密码</button>
           <button type="button" class="account-menu-logout" id="logoutButton">退出登录</button>
         </div>
@@ -341,7 +342,7 @@
       <!-- Research Hub paper pipeline -->
       <section class="panel" id="panel-research-hub">
         <div class="research-hub-frame-wrap">
-          <iframe class="research-hub-frame" src="paper-pipeline-v2.html?v=20261221-08" title="Research Hub paper pipeline" loading="lazy"></iframe>
+          <iframe class="research-hub-frame" src="paper-pipeline-v2.html?v=20261221-09" title="Research Hub paper pipeline" loading="lazy"></iframe>
         </div>
       </section>
 
@@ -1612,7 +1613,7 @@
     <p class="auth-error" id="authError" hidden></p>
     <button class="btn-primary" id="authSubmit" type="submit">登录</button>
     <button class="auth-forgot" id="authForgot" type="button">忘记密码？</button>
-    <button class="auth-switch" id="authSwitch" type="button">没有账号？创建账号</button>
+    <button class="auth-switch" id="authSwitch" type="button">没有账号？申请注册</button>
   </form>
 </div>
 
@@ -1735,21 +1736,27 @@
 <script src="r2-attachments.js?v=20261215-01"></script>
 <script src="sync-network.js?v=20261215-01"></script>
 <script src="research-tools.js?v=20261215-01"></script>
-<script src="cloud-drafts.js?v=20261221-08"></script>
-<script src="storage-panel.js?v=20261221-08"></script>
-<script src="static-api.js?v=20261221-08"></script>
+<script src="cloud-drafts.js?v=20261221-09"></script>
+<script src="storage-panel.js?v=20261221-09"></script>
+<dialog id="memberDialog" aria-labelledby="memberTitle">
+  <header><h2 id="memberTitle">管理后台</h2><button id="memberRefresh">刷新</button><button id="memberClose">关闭</button></header>
+  <small role="status" id="memberStatus"></small>
+  <div id="memberBody"></div>
+</dialog>
+<script src="member-admin.js?v=20261221-09"></script>
+<script src="static-api.js?v=20261221-09"></script>
 <script src="reference-export.js?v=20260927-01"></script>
 <script src="submission-deadlines.js?v=20261007-12"></script>
   <script src="attachment-bulk.js?v=20261215-01"></script>
   <script src="knowledge-images.js?v=20261215-01"></script>
   <script src="scholar-ai.js?v=7"></script>
-  <script src="ai-settings.js?v=20261221-08"></script>
+  <script src="ai-settings.js?v=20261221-09"></script>
   <script src="lecture.js?v=6"></script>
   <script src="title-sync.js?v=1"></script>
   <script src="vendor/diff-9.0.0.min.js"></script>
-  <script src="history-selection.js?v=20261221-08"></script>
-  <script src="history-diff.js?v=20261221-08"></script>
-  <script src="app.js?v=20261221-08"></script>
+  <script src="history-selection.js?v=20261221-09"></script>
+  <script src="history-diff.js?v=20261221-09"></script>
+  <script src="app.js?v=20261221-09"></script>
   <script src="attachments.js?v=20261215-01"></script>
 </body>
 </html>

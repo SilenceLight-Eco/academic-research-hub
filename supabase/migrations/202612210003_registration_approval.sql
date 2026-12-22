@@ -14,6 +14,9 @@ create table if not exists hub_admin.requests (
 create table if not exists hub_admin.visits (
  uid uuid primary key references auth.users(id) on delete cascade, seen timestamptz not null
 );
+alter table hub_admin.owner enable row level security;
+alter table hub_admin.requests enable row level security;
+alter table hub_admin.visits enable row level security;
 revoke all on all tables in schema hub_admin from public,anon,authenticated;
 do $$
 begin
