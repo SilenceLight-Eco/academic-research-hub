@@ -21,3 +21,20 @@ test('scheduled worker validates secret and day, only refreshes one enabled subs
   assert.equal((await (await req()).json()).skipped,true);
   assert.equal(seen,2);assert.equal(logged,2);
 });
+
+test('discovery retries a short Crossref rate limit once and respects longer cooldowns', async()=>{
+  let calls=0, delay=0, retry='4';
+  const ctx=vm.createContext({URL,AbortSignal,Deno:{serve(){},env:{get(){}}},
+    setTimeout(fn,ms){delay=ms;fn()},
+    fetch:async()=> ++calls===2 ? Response.json({message:{items:[1]}}) :
+      new Response('',{status:429,headers:{'Retry-After':retry}})});
+  vm.runInContext(src,ctx);
+  assert.equal((await ctx.crossref('works',{sort:'created'})).items[0],1);
+  assert.ok(delay>=4000&&delay<4500);
+  retry='90';
+  await assert.rejects(ctx.crossref('works',{sort:'published'}),/429/);
+  assert.equal(calls,3);
+  retry='1';
+  await assert.rejects(ctx.crossref('works'),/429/);
+  assert.equal(calls,4);
+});

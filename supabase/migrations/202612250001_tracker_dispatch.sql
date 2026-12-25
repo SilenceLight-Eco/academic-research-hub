@@ -22,7 +22,7 @@ begin
        and (q.run_day < d or (q.attempts < 4 and q.sent_at < now()-interval '5 minutes' * q.attempts))))
    order by (s.issn=prefer_issn) desc nulls last,
      case when q.run_day=d then q.attempts else 0 end, s.last_success_at nulls first, s.id
-   limit 4
+   limit 1
  loop
    if secret is null then
      select decrypted_secret into strict secret from vault.decrypted_secrets where name='journal_tracker_cron_secret';
@@ -42,6 +42,6 @@ begin
  return sent;
 end $dispatch$;
 revoke all on function journal_tracker_private.dispatch_due(text) from public, anon, authenticated;
-select cron.schedule('journal-tracker-auto-refresh','* * * * *',
+select cron.schedule('journal-tracker-auto-refresh','15 seconds',
   'select journal_tracker_private.dispatch_due();');
 commit;

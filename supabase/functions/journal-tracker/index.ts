@@ -154,7 +154,19 @@ async function crossref(path: string, params: Record<string, string> = {}) {
   const target = new URL(`https://api.crossref.org/${path.replace(/^\//, "")}`);
   Object.entries(params).forEach(([key, value]) => target.searchParams.set(key, value));
   if (crossrefMailto) target.searchParams.set("mailto", crossrefMailto);
-  const response = await fetch(target, { headers: { "User-Agent": `AcademicResearchHub/1.0${crossrefMailto ? ` (mailto:${crossrefMailto})` : ""}` }, signal: AbortSignal.timeout(15000) });
+  const send = () => fetch(target, { headers: { "User-Agent": `AcademicResearchHub/1.0${crossrefMailto ? ` (mailto:${crossrefMailto})` : ""}` }, signal: AbortSignal.timeout(15000) });
+  let response = await send();
+  // Retry only discovery queries, never fan out retries for per-paper enrichment.
+  if (response.status === 429 && (params.sort === "created" || params.sort === "published")) {
+    const raw = response.headers.get("Retry-After")?.trim();
+    const delay = !raw ? 2500 : /^\d+$/.test(raw) ? Number(raw) * 1000 : Date.parse(raw) - Date.now();
+    // Longer cooldowns are left to the dispatcher.
+    if (Number.isFinite(delay) && delay <= 10000) {
+      await response.body?.cancel();
+      await new Promise(resolve => setTimeout(resolve, Math.max(1500, delay) + Math.random() * 500));
+      response = await send();
+    }
+  }
   if (!response.ok) throw new Error(`Crossref 返回 ${response.status}`);
   const payload = await response.json();
   return payload && payload.message ? payload.message : payload;
