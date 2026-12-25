@@ -7738,3 +7738,9 @@ body:has(.read-task:not([hidden])) .pomo-timer { bottom: 152px; }
 .tracker-subscription.is-error { border-left:3px solid #ce4545; background:rgba(206,69,69,.065); }
 .tracker-subscription.is-stale { border-left:3px solid #dea920; background:rgba(241,186,30,.10); }
 .tracker-subscription:is(.is-stale,.is-error).is-selected { outline:1px solid var(--accent); }
+
+.journal-history-tools { display:flex; gap:10px; margin:14px 0; }
+.journal-history-line { display:inline-grid; width:calc(100% - 24px); grid-template-columns:1fr 1.25fr 1fr; gap:8px; font-size:clamp(11px,3vw,13px); font-variant-numeric:tabular-nums; }
+.journal-history-line span { padding:5px 0; }
+.journal-history-line span+span { background:linear-gradient(to right,var(--accent) var(--share),var(--accent-dim) var(--share)) bottom/100% 3px no-repeat; }
+.journal-history-line span:last-child { background-image:linear-gradient(to right,#b77b2c var(--share),var(--accent-dim) var(--share)); }

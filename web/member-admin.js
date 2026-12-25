@@ -74,6 +74,111 @@ window.createMemberAdmin = function(client) {
     }
     panel.ontoggle=()=>{if(panel.open&&!loaded)refresh();};
   }
+  function historyPanel(parent){
+    const panel=add(parent,'details','');
+    add(panel,'summary','期刊更新历史与趋势 · 近 7 天 / 30 天');
+    const controls=add(panel,'div','');
+    controls.className='journal-history-tools';
+    const range=add(controls,'select','');
+    range.setAttribute('aria-label','统计周期');
+    for(const n of [7,30])add(range,'option','近 '+n+' 天').value=n;
+    const reload=add(controls,'button','刷新历史');
+    const box=add(panel,'div','');
+    const stamp=generation;
+    let report;
+    const rate=r=>r.total?(100*r.ok/r.total).toFixed(1)+'%':'—';
+    const volume=r=>!r.total?'—':r.incomplete?(r.added?'≥'+r.added:'未知'):String(r.added);
+    function render(){
+      if(!report)return;
+      box.replaceChildren();
+      const days=new Map();
+      for(let i=0;i<Number(range.value);i++){
+        const day=new Date(Date.parse(report.day+'T00:00:00Z')-86400000*i).toISOString().slice(0,10);
+        days.set(day,{day,total:0,ok:0,added:0,incomplete:false,rows:[]});
+      }
+      const failures=new Map(), sum={total:0,ok:0,added:0,incomplete:false};
+      for(const r of report.rows){
+        const day=days.get(r.day);
+        if(!day)continue;
+        day.rows.push(r);
+        for(const target of [day,sum]){
+          target.total+=r.total;
+          target.ok+=r.ok;
+          target.added+=r.added;
+          target.incomplete ||= r.incomplete;
+        }
+        if(r.errors){
+          if(!failures.has(r.issn))failures.set(r.issn,{...r,days:0,count:0,unresolved:0});
+          const f=failures.get(r.issn);
+          f.days++;
+          f.count+=r.errors;
+          if(r.total>r.ok)f.unresolved++;
+        }
+      }
+      const records=[...days.values()];
+      const stats=add(box,'div','');
+      stats.className='member-stats';
+      for(const [label,n] of [['更新成功率',rate(sum)],['新增收录',volume(sum)],['有记录天数',records.filter(r=>r.total).length+' / '+range.value]]){
+        add(add(stats,'div',label),'strong',n);
+      }
+      add(box,'p','每天北京时间 07:30 起算，含手动与自动检查，不含关键词。每条有日志的订阅每天计一次，任一次成功即计成功。新增按账号分别累计，缺失记录不计入成功率。');
+      if(sum.incomplete)add(box,'p','部分日志缺少新增数，≥ 表示已知下限。');
+      if(!sum.total){add(box,'p','所选期间暂无期刊更新记录。');return;}
+      const frequent=[...failures.values()].filter(f=>f.days>=2).sort((a,b)=>b.days-a.days||b.count-a.count);
+      const ranking=add(box,'details','');
+      add(ranking,'summary','频繁失败期刊 · '+frequent.length+' 本（至少 2 天出现失败）');
+      for(const f of frequent){
+        add(ranking,'p',f.title+' · '+f.issn+'\n'+f.days+' 天共失败 '+f.count+' 次，其中 '+f.unresolved+' 天有订阅未成功');
+      }
+      if(!frequent.length)add(ranking,'p','暂无频繁失败的期刊。');
+      add(box,'h3','每日趋势');
+      add(box,'p','点击日期查看期刊明细。新增条形以所选期间的单日最高值为基准。');
+      const max=Math.max(1,...records.map(r=>r.added));
+      for(const day of records){
+        if(!day.total){add(box,'p',day.day+'　暂无记录');continue;}
+        const item=add(box,'details','');
+        const summary=add(item,'summary','');
+        const line=add(summary,'span','');
+        line.className='journal-history-line';
+        add(line,'span',day.day);
+        for(const [label,pct] of [['成功 '+rate(day),day.ok/day.total],['新增 '+volume(day),day.added/max]]){
+          const bar=add(line,'span',label);
+          bar.style.setProperty('--share',pct*100+'%');
+        }
+        item.ontoggle=()=>{
+          if(!item.open)return;
+          item.ontoggle=null;
+          add(item,'p','成功 '+day.ok+' / '+day.total+' 条订阅，未成功 '+(day.total-day.ok)+' 条');
+          for(const r of day.rows.slice().sort((a,b)=>b.errors-a.errors||b.added-a.added)){
+            const row=add(item,'div','');
+            row.className='member-line';
+            const title=add(row,'div',r.title+' · '+r.issn);
+            add(title,'small','成功 '+r.ok+' / '+r.total+'　新增 '+volume(r)+'　失败尝试 '+r.errors+' 次');
+          }
+        };
+      }
+    }
+    async function loadHistory(){
+      if(reload.disabled||generation!==stamp)return;
+      reload.disabled=true;
+      report=null;
+      box.replaceChildren();
+      add(box,'p','正在读取历史…');
+      try{
+        const {data,error}=await client.rpc('hub_journal_history');
+        if(generation!==stamp||!panel.isConnected)return;
+        if(error||!Array.isArray(data?.rows))throw Error();
+        report=data;
+        render();
+      }catch{
+        box.replaceChildren();
+        add(box,'p','读取失败，请点击「刷新历史」重试。');
+      }finally{reload.disabled=false;}
+    }
+    range.onchange=render;
+    reload.onclick=loadHistory;
+    panel.ontoggle=()=>{if(panel.open&&!report)loadHistory();};
+  }
   function draw(data) {
     body.replaceChildren();
     const members=data.members||[], requests=data.requests||[];
@@ -86,6 +191,7 @@ window.createMemberAdmin = function(client) {
     }
     add(body,'p','活跃按新版工作台在前台使用的账号去重统计，从功能上线起记录。');
     monitor(body);
+    historyPanel(body);
     const pending=requests.filter(r=>r.state==='pending');
     add(body,'h3','注册申请 · '+pending.length+' 条待审');
     if (!pending.length) add(body,'p','暂无待审批的邮箱');

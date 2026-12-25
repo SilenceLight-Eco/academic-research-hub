@@ -104,3 +104,34 @@ test('one public fetch, independent ownership, read blocking, errors and per-use
   assert.equal(logs.find(l=>l.user_id==='user2').details.added,1);
   assert.equal(logs.find(l=>l.user_id==='user3').ok,false);
 });
+
+test('journal history isolates admin, groups retries by Shanghai cutoff and counts actual additions', async()=>{
+  const db=new PGlite();
+  try{
+    await db.exec(`
+      create role anon; create role authenticated;
+      create schema auth; create schema hub_admin; create table hub_admin.owner(uid int);
+      create function auth.uid() returns int language sql as $$ select 1 $$;
+      create table journal_subscriptions(id int primary key,user_id int,issn text,journal_title text);
+      insert into journal_subscriptions values(1,1,'A','Title'),(2,2,'A','Title'),(3,1,'KEYWORD-1','Private');
+      create table journal_tracker_refresh_logs(subscription_id int,user_id int,checked_at timestamptz,ok boolean,details jsonb);
+      insert into journal_tracker_refresh_logs
+      select id,u,(((now() at time zone 'Asia/Shanghai'-interval '7 hours 30 minutes')::date + time '07:30') at time zone 'Asia/Shanghai')+delta,ok,details::jsonb
+      from (values(1,1,interval '-1 second',true,'{}'),(1,1,interval '0',false,'{}'),
+        (1,1,interval '0',true,'{"added":2,"processed":50}'),(2,2,interval '0',true,'{"added":1}'),
+        (3,1,interval '0',true,'{"added":10}'),(1,1,interval '-30 days',true,'{}'),
+        (1,2,interval '0',true,'{"added":5}')) v(id,u,delta,ok,details);
+    `);
+    await db.exec(read('migrations/202612250005_journal_history.sql'));
+    const get=async()=> (await db.query('select public.hub_journal_history() h')).rows[0].h;
+    await db.exec('set role anon');
+    await assert.rejects(get(),/permission denied/);
+    await db.exec('set role authenticated');
+    await assert.rejects(get(),/Admin only/);
+    await db.exec('reset role; insert into hub_admin.owner values(1); set role authenticated');
+    const {day,rows}=await get();
+    assert.equal(rows.length,2);
+    assert.deepEqual(rows[0],{day,title:'Title',issn:'A',total:2,ok:2,added:3,errors:1,incomplete:false});
+    assert.equal(rows[1].incomplete,true);
+  }finally{await db.close();}
+});
