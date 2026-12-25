@@ -6621,7 +6621,7 @@
   function trackerNextDailyRun(now) {
     var current = now || Date.now();
     var beijingTime = new Date(current + 8 * 60 * 60 * 1000);
-    beijingTime.setUTCHours(8, 0, 0, 0);
+    beijingTime.setUTCHours(7, 30, 0, 0);
     if (beijingTime.getTime() <= current + 8 * 60 * 60 * 1000) beijingTime.setUTCDate(beijingTime.getUTCDate() + 1);
     return new Date(beijingTime.getTime() - 8 * 60 * 60 * 1000).toISOString();
   }
@@ -6630,7 +6630,7 @@
     var date = new Date(value);
     if (isNaN(date.getTime())) return String(value || '');
     var beijingTime = new Date(date.getTime() + 8 * 60 * 60 * 1000);
-    return beijingTime.getUTCFullYear() + '年' + (beijingTime.getUTCMonth() + 1) + '月' + beijingTime.getUTCDate() + '日 08:00';
+    return beijingTime.getUTCFullYear() + '年' + (beijingTime.getUTCMonth() + 1) + '月' + beijingTime.getUTCDate() + '日 07:30';
   }
 
   function trackerDateLabel(value, withTime) {
@@ -7378,7 +7378,7 @@
         var discoveryLabel = trackerSourceLabel(log.details && log.details.discovery_source);
         return '<li><time>' + escapeHtml(trackerDateLabel(log.checked_at, true)) + '</time><span class="tracker-run-log-title" title="' + escapeHtml(logTitle) + '">' + escapeHtml(logTitle) + '</span><span class="tracker-run-source">' + escapeHtml(sourceLabels[log.source] || '检查') + '</span><span class="tracker-run-discovery">' + discoveryLabel + '</span><b class="' + outcomeClass + '">' + outcome + '</b><span class="tracker-run-count">' + escapeHtml(trackerCountSummary(log.details, Number(log.article_count || 0))) + '</span>' + detail + '</li>';
       }).join('');
-      runHistory.innerHTML = '<div class="tracker-run-banner' + (failingSubscriptions.length ? ' has-failures' : fallbackSubscriptions.length ? ' has-warnings' : '') + '"><div class="tracker-run-banner-title"><span class="tracker-run-indicator"></span><div><b>' + (failingSubscriptions.length ? '期刊更新需要关注' : fallbackSubscriptions.length ? '部分期刊使用后备来源' : '期刊更新检查正常') + '</b><span>' + (failingSubscriptions.length ? failingSubscriptions.length + ' 本期刊更新失败，可在期刊下方立即重试。' : latestLog ? '最近检查：' + escapeHtml(trackerDateLabel(latestLog.checked_at, true)) + '。' : '') + (fallbackSubscriptions.length ? ' ' + fallbackSubscriptions.length + ' 本期刊已通过后备来源完成更新。' : '') + ' 每日北京时间 08:00 自动检查。</span></div></div>' + (recentFailures ? '<ul class="tracker-run-failures">' + recentFailures + '</ul>' : '') + (logRows ? '<details class="tracker-run-details"><summary>最近检查记录（' + refreshLogs.length + '）</summary><ol>' + logRows + '</ol></details>' : '') + '</div>';
+      runHistory.innerHTML = '<div class="tracker-run-banner' + (failingSubscriptions.length ? ' has-failures' : fallbackSubscriptions.length ? ' has-warnings' : '') + '"><div class="tracker-run-banner-title"><span class="tracker-run-indicator"></span><div><b>' + (failingSubscriptions.length ? '期刊更新需要关注' : fallbackSubscriptions.length ? '部分期刊使用后备来源' : '期刊更新检查正常') + '</b><span>' + (failingSubscriptions.length ? failingSubscriptions.length + ' 本期刊更新失败，可在期刊下方立即重试。' : latestLog ? '最近检查：' + escapeHtml(trackerDateLabel(latestLog.checked_at, true)) + '。' : '') + (fallbackSubscriptions.length ? ' ' + fallbackSubscriptions.length + ' 本期刊已通过后备来源完成更新。' : '') + ' 每日北京时间 07:30 自动检查。</span></div></div>' + (recentFailures ? '<ul class="tracker-run-failures">' + recentFailures + '</ul>' : '') + (logRows ? '<details class="tracker-run-details"><summary>最近检查记录（' + refreshLogs.length + '）</summary><ol>' + logRows + '</ol></details>' : '') + '</div>';
     }
     var unreadCount = articles.filter(function (article) { return article.is_read !== true; }).length;
     var unreadLabel = $('#trackerUnreadCount');
@@ -7598,7 +7598,7 @@
       state.trackerArticlePages = { unread: 1, read: 1 };
       applyJournalTrackerData(result);
       if ($('#trackerKeywordQuery').value.trim() === query) $('#trackerKeywordQuery').value = '';
-      setTrackerStatus(result.warning || (result.existing ? '该关键词已在追踪列表中' : '关键词已保存，将与期刊一起每天08:00检查更新'), Boolean(result.warning));
+      setTrackerStatus(result.warning || (result.existing ? '该关键词已在追踪列表中' : '关键词已保存，将与期刊一起每天07:30检查更新'), Boolean(result.warning));
       toast(result.existing ? '该关键词已追踪' : '已添加关键词追踪');
     } catch (error) { if (account && account.id === owner) setTrackerStatus(error.message || '关键词添加失败，请重试', true); }
     finally {

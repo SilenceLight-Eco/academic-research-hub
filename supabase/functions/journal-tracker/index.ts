@@ -1257,12 +1257,14 @@ Deno.serve(async (request: Request) => {
     if (action === "cron-one") {
       const configured = Deno.env.get("JOURNAL_TRACKER_CRON_SECRET") || "";
       if (!configured || request.headers.get("x-cron-secret") !== configured) return json(request, { ok: false }, 401);
-      const day = new Date().toISOString().slice(0, 10);
+      // Beijing 07:30 is 23:30 UTC on the previous calendar date.
+      const day = new Date(Date.now() + 30 * 60000).toISOString().slice(0, 10);
+      const start = Date.parse(day + "T07:30:00+08:00");
       const id = String(body.id || "");
       if (body.day !== day || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return json(request, { ok: false }, 400);
       const rows = await rest(`journal_subscriptions?id=eq.${id}&enabled=eq.true&select=*&limit=1`);
       const sub = rows?.[0];
-      if (!sub || Date.parse(sub.last_success_at || "") >= Date.parse(day + "T00:00:00Z")) return json(request, { ok: true, skipped: true });
+      if (!sub || Date.parse(sub.last_success_at || "") >= start) return json(request, { ok: true, skipped: true });
       if (body.cleanup === true) await purgeExpiredRefreshLogs().catch(() => null);
       const result = await refreshSubscription(sub);
       await recordRefreshLogs([sub], [result], "scheduled");
