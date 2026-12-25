@@ -969,7 +969,7 @@ async function supplementJournal(sub: Subscription, feed: FeedItems, rssOK: bool
   return { merged, records, notices };
 }
 
-async function refreshSubscription(subscription: Subscription) {
+async function discoverSubscription(subscription: Subscription) {
   const startedAt = new Date();
   const fallbackSince = new Date(startedAt.getTime() - 90 * 86400_000);
   const previous = subscription.last_checked_at ? new Date(subscription.last_checked_at) : fallbackSince;
@@ -980,7 +980,7 @@ async function refreshSubscription(subscription: Subscription) {
   let crossrefAttempted = false;
   const keyword = isKeywordSubscription(subscription);
   const nber = subscription.issn === NBER_TRACKER_ID;
-  const attemptedSource = keyword ? "keyword" : nber || subscription.feed_url ? "rss_atom" : "crossref";
+  const attemptedSource: SyncDetails["attempted_source"] = keyword ? "keyword" : nber || subscription.feed_url ? "rss_atom" : "crossref";
   try {
     let feedItems: FeedItems = [];
     let crossrefDiscovery = new Map<string, CrossrefWork>();
@@ -1068,8 +1068,6 @@ async function refreshSubscription(subscription: Subscription) {
       if (fallback) sources.push("Crossref");
       const keywordSource = publisherKeywords.length ? "期刊网页（作者关键词）" : "";
       return {
-        subscription_id: subscription.id,
-        user_id: subscription.user_id,
         article_key: doi || `${title.toLowerCase().replace(/\s+/g, " ").slice(0, 480)}|${date || "undated"}`,
         doi: doi || null,
         title,
@@ -1084,6 +1082,48 @@ async function refreshSubscription(subscription: Subscription) {
         updated_at: startedAt.toISOString(),
       };
     });
+    return { rows, startedAt, attemptedSource, discoverySource, fallbackNotice, keyword, failure: null };
+  } catch (error) {
+    const failure = error instanceof Error ? error.message : "抓取失败";
+    const message = fallbackNotice && crossrefAttempted && !discoverySource ? `${fallbackNotice}；Crossref 后备失败：${failure}` : failure;
+    return { rows: [], startedAt, attemptedSource, discoverySource, fallbackNotice, keyword, failure: message };
+  }
+}
+
+async function refreshSubscription(subscription: Subscription) {
+  return saveDiscovery(subscription, await discoverSubscription(subscription));
+}
+
+async function refreshScheduledGroup(subscriptions: Subscription[]) {
+  const targets = new Map<string, Subscription[]>();
+  for (const sub of subscriptions) {
+    const key = isKeywordSubscription(sub) || !sub.issn
+      ? sub.id
+      : JSON.stringify([sub.issn, sub.feed_url || "", sub.publisher === "按刊名检索" ? sub.journal_title : null]);
+    const group = targets.get(key) || [];
+    group.push(sub);
+    targets.set(key, group);
+  }
+  const results: RefreshResult[] = [];
+  for (const group of targets.values()) {
+    // Recheck the source after dispatch. Changed feeds must not share results.
+    const oldest = group.reduce((a, b) => (Date.parse(a.last_checked_at || "") || 0) <= (Date.parse(b.last_checked_at || "") || 0) ? a : b);
+    const discovery = await discoverSubscription(oldest);
+    for (let offset = 0; offset < group.length; offset += 4) {
+      const batch = group.slice(offset, offset + 4);
+      const outcomes = await Promise.all(batch.map(sub => saveDiscovery(sub, discovery)));
+      results.push(...outcomes);
+      await recordRefreshLogs(batch, outcomes, "scheduled").catch(() => console.warn("Scheduled journal log unavailable"));
+    }
+  }
+  return results;
+}
+
+async function saveDiscovery(subscription: Subscription, discovery: Awaited<ReturnType<typeof discoverSubscription>>): Promise<RefreshResult> {
+  const { startedAt, attemptedSource, discoverySource, fallbackNotice, keyword } = discovery;
+  try {
+    if (discovery.failure !== null) throw new Error(discovery.failure);
+    const rows = discovery.rows.map(row => ({ ...row, subscription_id: subscription.id, user_id: subscription.user_id }));
     const counts = rows.length ? await rest("rpc/ingest_journal_articles", {
         method: "POST",
         body: JSON.stringify({ p_subscription_id: subscription.id, p_user_id: subscription.user_id, p_articles: rows }),
@@ -1113,8 +1153,7 @@ async function refreshSubscription(subscription: Subscription) {
     });
     return { id: subscription.id, ok: true, processed: rows.length, warning: fallbackNotice || undefined, checked_at: startedAt.toISOString(), details };
   } catch (error) {
-    const failure = error instanceof Error ? error.message : "抓取失败";
-    const message = fallbackNotice && crossrefAttempted && !discoverySource ? `${fallbackNotice}；Crossref 后备失败：${failure}` : failure;
+    const message = error instanceof Error ? error.message : "写入失败";
     const details: SyncDetails = { status: "error", discovery_source: discoverySource, attempted_source: attemptedSource, processed: 0, completed_at: new Date().toISOString(), duration_ms: Date.now() - startedAt.getTime(), error: message.slice(0, 1000) };
     await rest(`journal_subscriptions?id=eq.${encodeURIComponent(subscription.id)}`, {
       method: "PATCH",
@@ -1260,15 +1299,25 @@ Deno.serve(async (request: Request) => {
       // Beijing 07:30 is 23:30 UTC on the previous calendar date.
       const day = new Date(Date.now() + 30 * 60000).toISOString().slice(0, 10);
       const start = Date.parse(day + "T07:30:00+08:00");
-      const id = String(body.id || "");
-      if (body.day !== day || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return json(request, { ok: false }, 400);
-      const rows = await rest(`journal_subscriptions?id=eq.${id}&enabled=eq.true&select=*&limit=1`);
-      const sub = rows?.[0];
-      if (!sub || Date.parse(sub.last_success_at || "") >= start) return json(request, { ok: true, skipped: true });
+      const ids: string[] = body.ids === undefined ? [body.id] : body.ids;
+      if (body.day !== day || !Array.isArray(ids) || !ids.length || ids.length > 40 ||
+          !ids.every(id => typeof id === "string" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id))) {
+        return json(request, { ok: false }, 400);
+      }
+      const filter = ids.length === 1 ? `eq.${ids[0]}` : `in.(${ids.join(",")})`;
+      const rows: Subscription[] = await rest(`journal_subscriptions?id=${filter}&enabled=eq.true&select=*&limit=${ids.length}`);
+      const due = rows.filter(sub => !(Date.parse(sub.last_success_at || "") >= start));
+      if (!due.length) return json(request, { ok: true, skipped: true });
       if (body.cleanup === true) await purgeExpiredRefreshLogs().catch(() => null);
-      const result = await refreshSubscription(sub);
-      await recordRefreshLogs([sub], [result], "scheduled");
-      return json(request, { ok: result.ok, checked: 1 }, result.ok ? 200 : 502);
+      let results: RefreshResult[];
+      if (due.length === 1) {
+        results = [await refreshSubscription(due[0])];
+        await recordRefreshLogs(due, results, "scheduled");
+      } else {
+        results = await refreshScheduledGroup(due);
+      }
+      const failed = results.filter(result => !result.ok).length;
+      return json(request, { ok: !failed, checked: results.length, failed }, failed ? 502 : 200);
     }
 
     const userId = await authenticate(request);
