@@ -7465,7 +7465,7 @@
       var recentFailures = failingSubscriptions.slice(0, 4).map(function (item) {
         return '<li><b>' + escapeHtml(item.journal_title || item.issn) + '</b><span title="' + escapeHtml(item.last_error || '') + '">' + escapeHtml(item.last_error || '抓取失败') + '</span></li>';
       }).join('');
-      var sourceLabels = { scheduled: '后台定时', automatic: '自动检查', manual: '手动检查', category: '分类检查', retry: '失败重试', added: '添加订阅', feed: '修改来源' };
+      var sourceLabels = { backfill: '自动补抓', scheduled: '后台定时', automatic: '自动检查', manual: '手动检查', category: '分类检查', retry: '失败重试', added: '添加订阅', feed: '修改来源' };
       var logRows = refreshLogs.slice(0, 8).map(function (log) {
         var journal = subscriptionById[String(log.subscription_id)] || {};
         var logTitle = journal.journal_title || journal.issn || '已移除的期刊';

@@ -179,6 +179,51 @@ window.createMemberAdmin = function(client) {
     reload.onclick=loadHistory;
     panel.ontoggle=()=>{if(panel.open&&!report)loadHistory();};
   }
+  function backfillPanel(parent){
+    const panel=add(parent,'details','');
+    add(panel,'summary','近 7 天漏抓检测与自动补抓');
+    const refresh=add(panel,'button','刷新补抓结果');
+    const box=add(panel,'div','');
+    const stamp=generation;
+    let loaded=false;
+    async function read(){
+      if(stamp!==generation||refresh.disabled)return;
+      refresh.disabled=true;
+      box.replaceChildren();
+      add(box,'p','正在读取补抓记录…');
+      try{
+        const {data,error}=await client.rpc('hub_journal_backfill');
+        if(stamp!==generation||!panel.isConnected)return;
+        if(error||!Array.isArray(data?.rows))throw Error();
+        const rows=data.rows;
+        loaded=true;
+        box.replaceChildren();
+        add(box,'p',data.day+' 09:00 起（北京时间） · 按订阅统计本轮结果\n核对含当天在内近 7 天的 Crossref 登记和在线发表记录。仅限有效 ISSN 格式的期刊及 NBER 工作论文。');
+        const stats=add(box,'div','');
+        stats.className='member-stats';
+        const sum=k=>rows.reduce((n,r)=>n+r[k],0);
+        const count=state=>rows.filter(r=>r.state===state).length;
+        for(const [label,n] of [['已完成',count('ok')+' / '+rows.length],['实际补入',sum('added')],['待重试',count('retry')],['未完成重试',count('failed')]]){
+          add(add(stats,'div',label),'strong',String(n));
+        }
+        add(box,'p','同一论文进入不同账号分别计数。已读历史拦截 '+sum('blocked')+' 次。补入条目也可能是常规检查后刚上线的文章。');
+        const all=add(box,'details','');
+        add(all,'summary','已完成且无新增 · '+rows.filter(r=>r.state==='ok'&&!r.added).length);
+        for(const r of rows){
+          const line=add(r.state==='ok'&&!r.added?all:box,'div','');
+          line.className='member-line';
+          const info=add(line,'div',r.title+' · '+r.issn);
+          add(info,'small',({pending:r.tries?'检查中':'等待调度',ok:'已完成',retry:'等待重试',failed:'本轮重试已用尽'})[r.state]+'　补入 '+r.added+' 条　调度 '+r.tries+' 次');
+        }
+        box.append(all);
+      }catch{
+        box.replaceChildren();
+        add(box,'p','补抓记录暂不可用，请稍后刷新。');
+      }finally{refresh.disabled=false;}
+    }
+    refresh.onclick=read;
+    panel.ontoggle=()=>{if(panel.open&&!loaded)read();};
+  }
   function draw(data) {
     body.replaceChildren();
     const members=data.members||[], requests=data.requests||[];
@@ -192,6 +237,7 @@ window.createMemberAdmin = function(client) {
     add(body,'p','活跃按新版工作台在前台使用的账号去重统计，从功能上线起记录。');
     monitor(body);
     historyPanel(body);
+    backfillPanel(body);
     const pending=requests.filter(r=>r.state==='pending');
     add(body,'h3','注册申请 · '+pending.length+' 条待审');
     if (!pending.length) add(body,'p','暂无待审批的邮箱');

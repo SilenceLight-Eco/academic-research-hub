@@ -1283,6 +1283,65 @@ async function queryEasyScholarRank(secretKey: string, publicationName: string):
   return rank;
 }
 
+// Reconcile independently of normal refresh status. Never reset a user's read state.
+async function backfillJournal(subscriptions: Subscription[], day: string) {
+  const started = new Date();
+  const since = new Date(Date.parse(day) - 6 * 86400000).toISOString().slice(0,10);
+  const issn = subscriptions[0].issn;
+  const nber = issn === NBER_TRACKER_ID;
+  const candidates = new Map<string, Record<string, unknown>>();
+  let partial = false;
+  await Promise.all((nber ? ["created"] : ["created","online-pub"]).map(async dimension => {
+    try {
+      const dateKey = dimension === "created" ? "created" : "published-online";
+      for (let offset=0; offset<400; offset+=100) {
+        const page = await crossref(nber ? "prefixes/10.3386/works" : "journals/"+encodeURIComponent(issn)+"/works", {
+          filter: `from-${dimension}-date:${since},until-${dimension}-date:${day},type:${nber ? "report" : "journal-article"}`,
+          rows:"100", offset:String(offset), sort:"indexed", order:"desc",
+          select:"DOI,title,author,abstract,published,published-online,published-print,issued,created,type,ISSN",
+        });
+        if (!Array.isArray(page?.items)) throw Error("invalid response");
+        for (const work of page.items) {
+          const date = dateFromParts(work[dateKey]);
+          const doi = normalizeDoi(work.DOI);
+          const title = plainText(Array.isArray(work.title) ? work.title[0] : work.title);
+          if (!date || date<since || date>day || !title || !/^10\.\d{4,9}\/\S+$/.test(doi)) continue;
+          if (nber ? work.type!=="report" || !/^10\.3386\/w\d+$/.test(doi)
+            : work.type!=="journal-article" || !Array.isArray(work.ISSN) || !work.ISSN.some((v: unknown)=>normalizeIssn(v)===issn)) continue;
+          const abstract = plainText(work.abstract);
+          candidates.set(doi,{article_key:doi,doi,title,authors:authorNames(work.author),abstract,
+            abstract_source:abstract?"Crossref":"",publication_date:publicationDate(work),
+            url:nber?"https://www.nber.org/papers/"+nberPaperNumber(doi):"https://doi.org/"+doi,
+            metadata_sources:["Crossref"],updated_at:started.toISOString()});
+        }
+        if (offset+page.items.length>=page["total-results"] || page.items.length<100) break;
+        if (offset===300) partial=true;
+      }
+    } catch { partial=true; }
+  }));
+  const rows = [...candidates.values()];
+  let failed=0;
+  for (const sub of subscriptions) {
+    const counts = {processed:0,added:0,enriched:0,duplicates:0,read_blocked:0};
+    let error = partial ? "部分补查未完成或超过分页上限" : "";
+    try {
+      for (let i=0;i<rows.length;i+=100) {
+        const batch=rows.slice(i,i+100).map(row=>({...row,subscription_id:sub.id,user_id:sub.user_id}));
+        const result=await rest("rpc/ingest_journal_articles",{method:"POST",body:JSON.stringify({
+          p_subscription_id:sub.id,p_user_id:sub.user_id,p_articles:batch
+        })});
+        if (result?.processed!==batch.length || !Object.keys(counts).every(k=>Number.isInteger(result[k]) && result[k]>=0)) throw Error();
+        for(const k of Object.keys(counts) as (keyof typeof counts)[]) counts[k]+=result[k];
+      }
+    } catch { error="补抓写入未完成"; }
+    if(error)failed++;
+    const details:SyncDetails={...counts,status:error?"error":"success",discovery_source:"crossref",attempted_source:"crossref",
+      completed_at:new Date().toISOString(),duration_ms:Date.now()-started.getTime()};
+    await recordRefreshLogs([sub],[{id:sub.id,ok:!error,processed:counts.processed,checked_at:started.toISOString(),details,error}],"backfill");
+  }
+  return failed;
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders(request) });
   if (request.method !== "POST") return json(request, { ok: false, error: "仅支持 POST 请求" }, 405);
@@ -1293,7 +1352,7 @@ Deno.serve(async (request: Request) => {
   try {
     const body = await request.json().catch(() => ({}));
     const action = String(body.action || "list");
-    if (action === "cron-one") {
+    if (action === "cron-one" || action === "cron-backfill") {
       const configured = Deno.env.get("JOURNAL_TRACKER_CRON_SECRET") || "";
       if (!configured || request.headers.get("x-cron-secret") !== configured) return json(request, { ok: false }, 401);
       // Beijing 07:30 is 23:30 UTC on the previous calendar date.
@@ -1306,6 +1365,13 @@ Deno.serve(async (request: Request) => {
       }
       const filter = ids.length === 1 ? `eq.${ids[0]}` : `in.(${ids.join(",")})`;
       const rows: Subscription[] = await rest(`journal_subscriptions?id=${filter}&enabled=eq.true&select=*&limit=${ids.length}`);
+      if (action === "cron-backfill") {
+        const eligible=rows.filter(s=>s.issn===NBER_TRACKER_ID || (s.issn && normalizeIssn(s.issn)===s.issn));
+        if(!eligible.length)return json(request,{ok:true,skipped:true});
+        if(eligible.some(s=>s.issn!==eligible[0].issn))return json(request,{ok:false},400);
+        const failed=await backfillJournal(eligible,day);
+        return json(request,{ok:!failed,checked:eligible.length,failed},failed?502:200);
+      }
       const due = rows.filter(sub => !(Date.parse(sub.last_success_at || "") >= start));
       if (!due.length) return json(request, { ok: true, skipped: true });
       if (body.cleanup === true) await purgeExpiredRefreshLogs().catch(() => null);
