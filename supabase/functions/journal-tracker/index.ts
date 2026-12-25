@@ -1242,24 +1242,19 @@ Deno.serve(async (request: Request) => {
   try {
     const body = await request.json().catch(() => ({}));
     const action = String(body.action || "list");
-    if (action === "cron") {
+    if (action === "cron-one") {
       const configured = Deno.env.get("JOURNAL_TRACKER_CRON_SECRET") || "";
-      if (!configured || request.headers.get("x-cron-secret") !== configured) return json(request, { ok: false, error: "定时任务凭证无效" }, 401);
-      const scheduleTime = new Date();
-      // Keep the old ten-minute database schedule harmless until its migration
-      // is applied: only perform work at 00:00 UTC (08:00 China time).
-      if (scheduleTime.getUTCHours() !== 0 || scheduleTime.getUTCMinutes() !== 0) {
-        return json(request, { ok: true, skipped: "daily schedule runs at 08:00 Asia/Shanghai" });
-      }
-      const cleaned = await purgeExpiredReadArticles();
-      await purgeExpiredRefreshLogs();
-      // The scheduled run is a daily batch, so inspect every enabled journal
-      // on each run even if a manual refresh happened earlier that day.
-      const subscriptions = (await listSubscriptions()).filter((item) => item.enabled);
-      const results: RefreshResult[] = [];
-      for (const subscription of subscriptions) results.push(await refreshSubscription(subscription));
-      await recordRefreshLogs(subscriptions, results, "scheduled");
-      return json(request, { ok: true, checked: results.length, cleanedReadArticles: cleaned, results });
+      if (!configured || request.headers.get("x-cron-secret") !== configured) return json(request, { ok: false }, 401);
+      const day = new Date().toISOString().slice(0, 10);
+      const id = String(body.id || "");
+      if (body.day !== day || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return json(request, { ok: false }, 400);
+      const rows = await rest(`journal_subscriptions?id=eq.${id}&enabled=eq.true&select=*&limit=1`);
+      const sub = rows?.[0];
+      if (!sub || Date.parse(sub.last_success_at || "") >= Date.parse(day + "T00:00:00Z")) return json(request, { ok: true, skipped: true });
+      if (body.cleanup === true) await purgeExpiredRefreshLogs().catch(() => null);
+      const result = await refreshSubscription(sub);
+      await recordRefreshLogs([sub], [result], "scheduled");
+      return json(request, { ok: result.ok, checked: 1 }, result.ok ? 200 : 502);
     }
 
     const userId = await authenticate(request);
