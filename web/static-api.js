@@ -42,6 +42,17 @@
     if(!r.ok)throw Error(r.status===401?'登录已失效，请重新登录':r.status===400?'请检查密钥或模型格式':'云端密钥服务暂不可用');
     return r.json();
   };
+  window.__academicTrackerHealth = async function (owner) {
+    var rows = [];
+    for (var offset = 0; ; offset += 500) {
+      var result = await client.from('journal_subscriptions')
+        .select('id,enabled,created_at,last_success_at,last_checked_at,last_error,last_sync_details')
+        .eq('user_id', owner).order('id').range(offset, offset + 499);
+      if (result.error) throw result.error;
+      rows = rows.concat(result.data);
+      if (result.data.length < 500) return rows;
+    }
+  };
   window.__academicJournalTracker = async function (payload) {
     var sessionResult = await client.auth.getSession();
     var session = sessionResult && sessionResult.data && sessionResult.data.session;

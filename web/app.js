@@ -135,6 +135,7 @@
     trackerCustomCategories: [],
     trackerCategoryOrder: [],
     trackerCategoryColors: {},
+    trackerIssuesOnly: false,
     trackerCategoryManageMode: false,
     trackerSelectedJournalIds: {},
   };
@@ -1136,6 +1137,10 @@
       closeTrackerEasyScholarSettings();
       resetTranslationQueue();
       resetTitleSync(account?.id);
+      state.trackerIssuesOnly = false;
+      state.journalTrackerRetryingFailed = false;
+      $('#navTrackerFailure').hidden = true;
+      if (account) pollTrackerHealth();
       if (resetLecture) resetLecture();
       if(window.aiSettings) window.aiSettings.account(account?.id);
       if(window.academicPreferences){
@@ -6699,6 +6704,92 @@
     };
   }
 
+  function trackerHealth(subscriptions, now) {
+    // Shanghai 07:30 is 23:30 UTC the day before.
+    var start = Date.parse(trackerNextDailyRun(now)) - 86400000;
+    var summary = { total: 0, done: 0, failed: [], stale: [], issues: new Map(), start: start };
+    subscriptions.forEach(function (item) {
+      if (item.enabled === false) return;
+      summary.total++;
+      var success = Date.parse(item.last_success_at);
+      var baseline = Number.isFinite(success) ? success : Date.parse(item.created_at);
+      if (trackerSyncState(item).status === 'error') {
+        summary.failed.push(item);
+        summary.issues.set(item, 'failed');
+      } else if (success >= start) {
+        summary.done++;
+      } else if (now - baseline > 86400000) {
+        summary.stale.push(item);
+        summary.issues.set(item, 'stale');
+      }
+    });
+    return summary;
+  }
+
+  function showTrackerHealth(health) {
+    var bar = $('#trackerDaily');
+    bar.hidden = !health.total;
+    var meter = $('#trackerDailyMeter');
+    meter.max = health.total || 1;
+    meter.value = health.done;
+    $('#trackerDailyText').textContent = '本轮已更新 ' + health.done + ' / ' + health.total;
+    bar.title = '按北京时间每天 07:30 起算，含启用的期刊和关键词。后备来源更新成功也计入进度。';
+    $('#trackerDailyFailed').textContent = health.failed.length ? '失败 ' + health.failed.length : '';
+    $('#trackerDailyStale').textContent = health.stale.length ? '超 24 小时未更新 ' + health.stale.length : '';
+    var toggle = $('#trackerIssuesOnly');
+    toggle.textContent = state.trackerIssuesOnly ? '返回全部订阅' : '仅查看异常期刊（' + health.issues.size + '）';
+    toggle.setAttribute('aria-pressed', String(state.trackerIssuesOnly));
+    toggle.disabled = !state.trackerIssuesOnly && (!health.issues.size || state.trackerCategoryManageMode);
+    toggle.title = state.trackerCategoryManageMode ? '请先完成分类管理' : '只筛选左侧订阅，包含期刊与关键词';
+    var retry = $('#trackerRetryAllFailed');
+    retry.hidden = !health.failed.length && !state.journalTrackerRetryingFailed;
+    retry.disabled = trackerRefreshIsBusy();
+    retry.textContent = state.journalTrackerRetryingFailed ? '正在重试…' : '重试全部失败（' + health.failed.length + '）';
+    showTrackerFailureBadge(health.failed.length);
+  }
+
+  function showTrackerFailureBadge(count) {
+    var badge = $('#navTrackerFailure');
+    if (!badge) return;
+    badge.hidden = !count;
+    badge.textContent = '!' + count;
+    badge.title = count + ' 条订阅更新失败';
+    badge.setAttribute('aria-label', badge.title);
+  }
+
+  async function pollTrackerHealth() {
+    if (!account || !account.id || !window.__academicTrackerHealth || document.hidden || trackerRefreshIsBusy() || state.journalTrackerLoading) return;
+    var owner = account.id, snapshot = state.journalTracker;
+    if (state.trackerHealthPolling === owner) return;
+    state.trackerHealthPolling = owner;
+    try {
+      var rows = await window.__academicTrackerHealth(owner);
+      if (!account || owner !== account.id || snapshot !== state.journalTracker || trackerRefreshIsBusy() || state.journalTrackerLoading) return;
+      showTrackerFailureBadge(trackerHealth(rows, Date.now()).failed.length);
+      if (state.panel !== 'journal-tracker' || !state.journalTrackerLoaded || state.trackerCategoryManageMode) return;
+      var sidebar = $('#trackerSubscriptions');
+      if (sidebar.contains(document.activeElement) || sidebar.querySelector('details[open]') ||
+          Array.from(sidebar.querySelectorAll('input[type=url]')).some(function (el) { return el.value !== el.defaultValue; })) return;
+      var updates = new Map(rows.map(function (row) { return [row.id, row]; }));
+      var changed = false;
+      snapshot.subscriptions.forEach(function (item) {
+        var row = updates.get(item.id);
+        if (!row || Date.parse(row.last_checked_at) < Date.parse(item.last_checked_at)) return;
+        if (item.last_checked_at !== row.last_checked_at || item.last_success_at !== row.last_success_at || item.last_error !== row.last_error || item.enabled !== row.enabled) {
+          Object.assign(item, row);
+          changed = true;
+        }
+      });
+      var health = trackerHealth(snapshot.subscriptions, Date.now());
+      if (changed || state.trackerHealthKey !== trackerHealthKey(health)) renderTrackerView(true);
+    } catch (_) { /* Retain the last known status during a network interruption. */ }
+    finally { if (state.trackerHealthPolling === owner) state.trackerHealthPolling = null; }
+  }
+
+  function trackerHealthKey(health) {
+    return [health.start, health.done, health.failed.length, health.stale.length].join('/');
+  }
+
   function trackerSyncAdvice(message) {
     if (/429|限流|rate.?limit/i.test(message)) return '来源暂时限流，请稍后重试。';
     if (/403|forbidden/i.test(message)) return '来源拒绝访问，请检查公开订阅地址或稍后重试。';
@@ -6843,6 +6934,7 @@
   var trackerTitleTranslationRunning = false;
   var titleSync=null;
   function resetTitleSync(owner){
+
     if(titleSync){
       titleSync.close();
       state.journalTracker={subscriptions:[],articles:[],articleCount:0,refreshLogs:[]};
@@ -7346,11 +7438,13 @@
     return result;
   }
 
-  function renderJournalTracker() {
+  function renderJournalTracker() { renderTrackerView(false); }
+
+  function renderTrackerView(sidebarOnly) {
     renderTrackerKeywordAvailability();
     if (!$('#trackerArticles')) return;
     var subscriptions = state.journalTracker.subscriptions || [];
-    autoQueryTrackerJournalRanks(subscriptions);
+    if (!sidebarOnly) autoQueryTrackerJournalRanks(subscriptions);
     var articles = state.journalTracker.articles || [];
     var subscriptionById = trackerSubscriptionMap();
     $('#trackerJournalCount').textContent = subscriptions.length;
@@ -7359,7 +7453,10 @@
     var checks = subscriptions.map(function (item) { return item.last_checked_at; }).filter(Boolean).sort().reverse();
     $('#trackerLastCheck').textContent = checks.length ? trackerDateLabel(checks[0], true) : '尚未检查';
     var refreshLogs = state.journalTracker.refreshLogs || [];
-    var failingSubscriptions = subscriptions.filter(function (item) { return item.enabled !== false && trackerSyncState(item).status === 'error'; });
+    var health = trackerHealth(subscriptions, Date.now());
+    state.trackerHealthKey = trackerHealthKey(health);
+    showTrackerHealth(health);
+    var failingSubscriptions = health.failed;
     var fallbackSubscriptions = subscriptions.filter(function (item) { return item.enabled !== false && trackerSyncState(item).status === 'fallback'; });
     var runHistory = $('#trackerRunHistory');
     runHistory.hidden = !refreshLogs.length && !failingSubscriptions.length && !fallbackSubscriptions.length;
@@ -7378,7 +7475,7 @@
         var discoveryLabel = trackerSourceLabel(log.details && log.details.discovery_source);
         return '<li><time>' + escapeHtml(trackerDateLabel(log.checked_at, true)) + '</time><span class="tracker-run-log-title" title="' + escapeHtml(logTitle) + '">' + escapeHtml(logTitle) + '</span><span class="tracker-run-source">' + escapeHtml(sourceLabels[log.source] || '检查') + '</span><span class="tracker-run-discovery">' + discoveryLabel + '</span><b class="' + outcomeClass + '">' + outcome + '</b><span class="tracker-run-count">' + escapeHtml(trackerCountSummary(log.details, Number(log.article_count || 0))) + '</span>' + detail + '</li>';
       }).join('');
-      runHistory.innerHTML = '<div class="tracker-run-banner' + (failingSubscriptions.length ? ' has-failures' : fallbackSubscriptions.length ? ' has-warnings' : '') + '"><div class="tracker-run-banner-title"><span class="tracker-run-indicator"></span><div><b>' + (failingSubscriptions.length ? '期刊更新需要关注' : fallbackSubscriptions.length ? '部分期刊使用后备来源' : '期刊更新检查正常') + '</b><span>' + (failingSubscriptions.length ? failingSubscriptions.length + ' 本期刊更新失败，可在期刊下方立即重试。' : latestLog ? '最近检查：' + escapeHtml(trackerDateLabel(latestLog.checked_at, true)) + '。' : '') + (fallbackSubscriptions.length ? ' ' + fallbackSubscriptions.length + ' 本期刊已通过后备来源完成更新。' : '') + ' 每日北京时间 07:30 自动检查。</span></div></div>' + (recentFailures ? '<ul class="tracker-run-failures">' + recentFailures + '</ul>' : '') + (logRows ? '<details class="tracker-run-details"><summary>最近检查记录（' + refreshLogs.length + '）</summary><ol>' + logRows + '</ol></details>' : '') + '</div>';
+      runHistory.innerHTML = '<div class="tracker-run-banner' + (failingSubscriptions.length ? ' has-failures' : fallbackSubscriptions.length ? ' has-warnings' : '') + '"><div class="tracker-run-banner-title"><span class="tracker-run-indicator"></span><div><b>' + (failingSubscriptions.length ? '期刊更新需要关注' : health.stale.length ? '有订阅超过 24 小时未更新' : fallbackSubscriptions.length ? '部分订阅使用后备来源' : health.done < health.total ? '本轮订阅尚未全部更新' : '期刊更新检查正常') + '</b><span>' + (failingSubscriptions.length ? failingSubscriptions.length + ' 本期刊更新失败，可在期刊下方立即重试。' : latestLog ? '最近检查：' + escapeHtml(trackerDateLabel(latestLog.checked_at, true)) + '。' : '') + (fallbackSubscriptions.length ? ' ' + fallbackSubscriptions.length + ' 本期刊已通过后备来源完成更新。' : '') + ' 每日北京时间 07:30 自动检查。</span></div></div>' + (recentFailures ? '<ul class="tracker-run-failures">' + recentFailures + '</ul>' : '') + (logRows ? '<details class="tracker-run-details"><summary>最近检查记录（' + refreshLogs.length + '）</summary><ol>' + logRows + '</ol></details>' : '') + '</div>';
     }
     var unreadCount = articles.filter(function (article) { return article.is_read !== true; }).length;
     var unreadLabel = $('#trackerUnreadCount');
@@ -7402,9 +7499,9 @@
     categoryRefreshButton.disabled = refreshCategory === 'all' || refreshSubscriptions.length === 0 || trackerRefreshBusy;
     categoryRefreshButton.textContent = state.journalTrackerRefreshingCategory === refreshCategory ? '正在刷新…' : '刷新此分类（' + refreshSubscriptions.length + '）';
     categoryRefreshButton.title = refreshCategory === 'all' ? '先选择一个期刊分类' : refreshSubscriptions.length ? '仅检查“' + refreshCategory + '”中的 ' + refreshSubscriptions.length + ' 本启用期刊' : '该分类没有启用中的期刊';
-    retryFailedButton.hidden = failedSubscriptions.length === 0;
+    retryFailedButton.hidden = !failedSubscriptions.length || failedSubscriptions.length === failingSubscriptions.length;
     retryFailedButton.disabled = trackerRefreshBusy;
-    retryFailedButton.textContent = state.journalTrackerRetryingFailed ? '正在重试…' : '仅重试失败（' + failedSubscriptions.length + '）';
+    retryFailedButton.textContent = state.journalTrackerRetryingFailed ? '正在重试…' : '重试筛选内失败（' + failedSubscriptions.length + '）';
     retryFailedButton.title = state.journalTrackerFilter !== 'all'
       ? '仅重试当前选中的失败期刊'
       : state.trackerJournalCategoryFilter !== 'all'
@@ -7441,16 +7538,26 @@
       var itemCategoryOptions = '<option value=""' + (!currentCategory ? ' selected' : '') + '>未分类</option>' + journalCategories.filter(function (category) { return category !== '未分类'; }).map(function (category) {
         return '<option value="' + escapeHtml(category) + '"' + (category === currentCategory ? ' selected' : '') + '>' + escapeHtml(category) + '</option>';
       }).join('') + '<option value="__new_category__">＋ 新建分类…</option>';
-      return '<div class="tracker-subscription' + (sync.status === 'error' ? ' is-error' : sync.status === 'fallback' ? ' is-warning' : '') + (isSelected ? ' is-selected' : '') + (isBulkSelected ? ' is-bulk-selected' : '') + '">' +
+      var issue = health.issues.get(item);
+      return '<div class="tracker-subscription' + (issue === 'failed' ? ' is-error' : issue === 'stale' ? ' is-stale' : sync.status === 'fallback' ? ' is-warning' : '') + (isSelected ? ' is-selected' : '') + (isBulkSelected ? ' is-bulk-selected' : '') + '">' +
         (state.trackerCategoryManageMode ? '<label class="tracker-bulk-select"><input type="checkbox" data-tracker-bulk-select="' + escapeHtml(item.id) + '"' + (isBulkSelected ? ' checked' : '') + '><span class="sr-only">选择 ' + escapeHtml(item.journal_title || item.issn) + '</span></label>' : '') +
         '<button type="button" class="tracker-subscription-main" data-tracker-select-journal="' + escapeHtml(item.id) + '" aria-pressed="' + isSelected + '" aria-label="查看期刊：' + escapeHtml(item.journal_title || item.issn) + '" title="' + escapeHtml(item.journal_title || item.issn) + '">' +
         '<b title="' + escapeHtml(item.journal_title || item.issn) + '">' + (trackerIsKeyword(item) ? '关键词：' : '') + escapeHtml(item.journal_title || item.issn) + '</b><span>' + escapeHtml(trackerIsKeyword(item) ? '关键词追踪 · 标题/摘要匹配' : item.issn === 'NBER-WP' ? '工作论文系列' : String(item.issn || '').indexOf('MANUAL-') === 0 ? (item.publisher === '按刊名检索' ? '按刊名检索' : '手动 RSS') : (item.issn || '')) + '</span></button>' +
         '<select class="tracker-subscription-category" data-tracker-category="' + escapeHtml(item.id) + '" aria-label="设置 ' + escapeHtml(item.journal_title || item.issn) + ' 的分类">' + itemCategoryOptions + '</select>' +
+        (issue === 'stale' ? '<small class="tracker-stale-label">超过 24 小时未成功更新</small>' : '') +
         renderTrackerSyncDetails(item, trackerRefreshBusy) +
         (trackerIsKeyword(item) ? '' : '<div class="tracker-feed-config"><input type="url" data-tracker-feed-input="' + escapeHtml(item.id) + '" value="' + escapeHtml(item.feed_url || '') + '" placeholder="官网 RSS / Atom 地址" aria-label="' + escapeHtml(item.journal_title || item.issn) + ' RSS 地址"><button type="button" data-tracker-feed-save="' + escapeHtml(item.id) + '">保存 RSS</button></div>') +
         '<button type="button" data-tracker-remove="' + escapeHtml(item.id) + '" title="停止追踪" aria-label="停止追踪 ' + escapeHtml(item.journal_title || item.issn) + '">×</button></div>';
     }
-    $('#trackerSubscriptions').innerHTML = '<div class="tracker-category-toolbar">' + (state.trackerCategoryManageMode ? '勾选期刊后可批量移动；使用 ↑↓ 排序，或重命名、删除分类。' : '拖动分类左侧把手排序；可按分类整理和折叠期刊。') + '</div>' + bulkTools + (journalCategories.length ? journalCategories.map(function (category) {
+    var drafts = new Map();
+    $('#trackerSubscriptions').querySelectorAll('[data-tracker-feed-input]').forEach(function (input) {
+      if (input.value !== input.defaultValue) drafts.set(input.dataset.trackerFeedInput, input.value);
+    });
+    if (state.trackerIssuesOnly) {
+      $('#trackerSubscriptions').innerHTML = health.issues.size
+        ? health.failed.concat(health.stale).map(renderTrackerSubscription).join('')
+        : '<div class="tracker-empty">暂无异常，点击上方按钮返回全部订阅。</div>';
+    } else $('#trackerSubscriptions').innerHTML = '<div class="tracker-category-toolbar">' + (state.trackerCategoryManageMode ? '勾选期刊后可批量移动；使用 ↑↓ 排序，或重命名、删除分类。' : '拖动分类左侧把手排序；可按分类整理和折叠期刊。') + '</div>' + bulkTools + (journalCategories.length ? journalCategories.map(function (category) {
       var grouped = subscriptions.filter(function (item) { return (String(item.category || '').trim() || '未分类') === category; });
       var isCollapsed = Boolean(state.trackerJournalCategoryCollapsed[category]);
       var categoryIndex = journalCategories.indexOf(category);
@@ -7462,6 +7569,10 @@
       return '<section class="tracker-journal-category" data-tracker-category-name="' + escapeHtml(category) + '"><div class="tracker-journal-category-heading">' + dragHandle + '<button type="button" class="tracker-journal-category-toggle" data-tracker-category-toggle="' + escapeHtml(category) + '" aria-expanded="' + !isCollapsed + '">' + colorDot + '<span>' + escapeHtml(category) + '</span><b>' + grouped.length + '</b><span aria-hidden="true">' + (isCollapsed ? '▸' : '▾') + '</span></button>' + categoryActions + '</div><div class="tracker-journal-category-items"' + (isCollapsed ? ' hidden' : '') + '>' + (grouped.length ? grouped.map(renderTrackerSubscription).join('') : '<div class="tracker-category-empty">此分类暂无期刊；添加期刊时可选择此分类。</div>') + '</div></section>';
     }).join('') : '<div class="tracker-empty"><b>还没有追踪期刊</b><span>输入期刊名称搜索；添加后可在每本期刊下选择或新建分类。</span></div>');
 
+    if (drafts.size) $('#trackerSubscriptions').querySelectorAll('[data-tracker-feed-input]').forEach(function (input) {
+      if (drafts.has(input.dataset.trackerFeedInput)) input.value = drafts.get(input.dataset.trackerFeedInput);
+    });
+    if (sidebarOnly) return;
     var select = $('#trackerJournalFilter');
     var selected = state.journalTrackerFilter;
     select.innerHTML = '<option value="all">全部订阅</option>' + subscriptions.map(function (item) { return '<option value="' + escapeHtml(item.id) + '">' + (trackerIsKeyword(item) ? '关键词：' : '') + escapeHtml(item.journal_title || item.issn) + '</option>'; }).join('');
@@ -7837,40 +7948,49 @@
     });
   }
 
-  function retryFailedTrackerJournals() {
-    if (trackerRefreshIsBusy()) return;
-    var category = state.trackerJournalCategoryFilter;
-    var journalId = state.journalTrackerFilter;
-    var failedSubscriptions = (state.journalTracker.subscriptions || []).filter(function (item) {
-      if (item.enabled === false || trackerSyncState(item).status !== 'error') return false;
-      if (journalId !== 'all' && String(item.id) !== String(journalId)) return false;
-      if (category !== 'all' && (String(item.category || '').trim() || '未分类') !== category) return false;
-      return true;
+  async function retryFailedTrackerJournals(allScopes) {
+    if (trackerRefreshIsBusy() || !account) return;
+    var owner = account.id, session = titleSync;
+    var category = allScopes ? 'all' : state.trackerJournalCategoryFilter;
+    var journalId = allScopes ? 'all' : state.journalTrackerFilter;
+    var queue = trackerHealth(state.journalTracker.subscriptions, Date.now()).failed.filter(function (item) {
+      return (journalId === 'all' || String(item.id) === String(journalId)) &&
+        (category === 'all' || (String(item.category || '').trim() || '未分类') === category);
     });
-    if (!failedSubscriptions.length) { toast('当前范围没有需要重试的失败期刊'); return; }
+    if (!queue.length) { toast('当前范围没有失败的订阅'); return; }
+    function sameOwner() { return account && account.id === owner && session === titleSync; }
     state.journalTrackerRetryingFailed = true;
-    renderJournalTracker();
-    var scopeLabel = journalId !== 'all'
-      ? '当前期刊'
-      : category !== 'all' ? '分类“' + category + '”' : '全部期刊';
-    setTrackerStatus('正在重试' + scopeLabel + '中的 ' + failedSubscriptions.length + ' 本失败期刊…', false);
-    var payload = { action: 'retry-failed', category: category === 'all' ? 'all' : category };
-    if (journalId !== 'all') payload.journalId = journalId;
-    journalTrackerRequest(payload).then(function (result) {
-      applyJournalTrackerData(result);
-      var results = Array.isArray(result.results) ? result.results : [];
-      var failed = results.filter(function (item) { return !item.ok; }).length;
-      var succeeded = results.length - failed;
-      setTrackerStatus(results.length
-        ? '失败期刊重试完成：' + succeeded + ' 本恢复' + (failed ? '，仍有 ' + failed + ' 本失败' : '') + '。'
-        : '当前范围已没有需要重试的失败期刊。', Boolean(failed));
-      toast(results.length ? (failed ? '重试完成，仍有期刊失败' : '失败期刊已恢复') : '当前范围没有需要重试的失败期刊');
-    }).catch(function (error) {
-      setTrackerStatus((error && error.message) || '重试失败期刊时出错', true);
-    }).then(function () {
-      state.journalTrackerRetryingFailed = false;
-      renderJournalTracker();
-    });
+    var unknown = 0, latest = null, target = state.journalTracker;
+    try {
+      renderTrackerView(true);
+      for (var i = 0; i < queue.length && sameOwner(); i++) {
+        setTrackerStatus('正在重试 ' + (i + 1) + ' / ' + queue.length + ' · ' + queue[i].journal_title, false);
+        try {
+          // Keep each retry independent so a slow publisher cannot time out the entire batch.
+          var result = await journalTrackerRequest({ action: 'retry-failed', category: category, journalId: queue[i].id });
+          if (!sameOwner()) return;
+          if (!Array.isArray(result.subscriptions) || !Array.isArray(result.articles)) { unknown++; continue; }
+          if (target !== state.journalTracker) { latest = null; unknown++; continue; }
+          latest = result;
+          state.journalTracker.subscriptions = result.subscriptions;
+          state.journalTracker.refreshLogs = result.refreshLogs || [];
+          renderTrackerView(true);
+        } catch (_) { unknown++; }
+      }
+    } finally {
+      if (sameOwner()) {
+        state.journalTrackerRetryingFailed = false;
+        if (latest && target === state.journalTracker) applyJournalTrackerData(latest);
+        else renderTrackerView(true);
+        var ids = new Set(queue.map(function (item) { return item.id; }));
+        var remaining = state.journalTracker.subscriptions.filter(function (item) {
+          return ids.has(item.id) && item.enabled !== false && trackerSyncState(item).status === 'error';
+        }).length;
+        var msg = '重试结束，当前仍显示失败 ' + remaining + ' 条' + (unknown ? '，有 ' + unknown + ' 次请求未确认，请稍后核对' : '');
+        setTrackerStatus(msg, Boolean(remaining || unknown));
+        toast(msg);
+      }
+    }
   }
 
   function refreshOneTrackerJournal(id) {
@@ -8288,7 +8408,19 @@
     $('#trackerJournalQuery').addEventListener('input', function () { hideTrackerJournalSearchResults(false); });
     $('#trackerRefresh').addEventListener('click', refreshJournalTracker);
     $('#trackerRefreshCategory').addEventListener('click', refreshTrackerCategory);
-    $('#trackerRetryFailed').addEventListener('click', retryFailedTrackerJournals);
+    $('#trackerRetryFailed').addEventListener('click', function () { retryFailedTrackerJournals(false); });
+    $('#trackerRetryAllFailed').addEventListener('click', function () { retryFailedTrackerJournals(true); });
+    $('#trackerIssuesOnly').addEventListener('click', function () {
+      state.trackerIssuesOnly = !state.trackerIssuesOnly;
+      renderTrackerView(true);
+    });
+    window.setInterval(function () {
+      if (state.panel === 'journal-tracker') pollTrackerHealth();
+    }, 2 * 60 * 1000);
+    window.setInterval(function () {
+      if (state.panel !== 'journal-tracker') pollTrackerHealth();
+    }, 10 * 60 * 1000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) pollTrackerHealth(); });
     $('#trackerMarkAllRead').addEventListener('click', function () { markAllTrackedArticlesRead(this); });
     $('#trackerSearchResults').addEventListener('click', function (event) {
       if (event.target.closest('[data-tracker-close-results]')) { hideTrackerJournalSearchResults(true); return; }
@@ -8297,7 +8429,7 @@
       var addButton = event.target.closest('[data-tracker-add]');
       if (addButton) addTrackerJournal(addButton.dataset.trackerAdd, addButton);
     });
-    $('#trackerCategoryManageToggle').addEventListener('click', function () { state.trackerCategoryManageMode = !state.trackerCategoryManageMode; if (!state.trackerCategoryManageMode) state.trackerSelectedJournalIds = {}; renderJournalTracker(); });
+    $('#trackerCategoryManageToggle').addEventListener('click', function () { state.trackerIssuesOnly = false; state.trackerCategoryManageMode = !state.trackerCategoryManageMode; if (!state.trackerCategoryManageMode) state.trackerSelectedJournalIds = {}; renderJournalTracker(); });
     $('#trackerSubscriptions').addEventListener('click', function (event) {
       var moveButton = event.target.closest('[data-tracker-category-move]');
       if (moveButton) { moveTrackerCategory(moveButton.dataset.trackerCategoryName, Number(moveButton.dataset.trackerCategoryMove)); return; }
