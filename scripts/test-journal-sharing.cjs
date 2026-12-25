@@ -33,6 +33,32 @@ test('scheduler shares one request per matching source and keeps independent ret
     await db.query("update journal_tracker_private.dispatch set sent_at=now()-interval '6 minutes' where subscription_id=any($1::uuid[])",[ids]);
     assert.equal(await run(),1);
     assert.deepEqual((await db.query('select payload from net.requests order by id desc limit 1')).rows[0].payload.ids,[ids[1]]);
+    await db.exec(`
+      create schema auth; create schema hub_admin;
+      create table hub_admin.owner(uid uuid);
+      create function auth.uid() returns uuid language sql as $$select '00000000-0000-4000-8000-000000000001'::uuid$$;
+      alter table journal_subscriptions add column last_checked_at timestamptz, add column last_error text;
+      update journal_subscriptions set last_checked_at=now(),last_error='HTTP 429 secret' where last_success_at is null;
+      update journal_tracker_private.dispatch set attempts=4, sent_at=now()-interval '25 minutes'
+        where subscription_id in (select id from journal_subscriptions where feed_url='different');
+    `);
+    await db.exec(read('migrations/202612250004_monitor.sql'));
+    const monitor=async(retry=false)=>(await db.query('select public.hub_journal_monitor($1) m',[retry])).rows[0].m;
+    await db.exec('set role anon');
+    await assert.rejects(monitor(),/permission denied/);
+    await db.exec('set role authenticated');
+    await assert.rejects(monitor(true),/Admin only/);
+    await db.exec('reset role; insert into hub_admin.owner values(auth.uid()); set role authenticated');
+    const report=await monitor();
+    assert.equal(report.rows.length,4);
+    assert.equal(report.rows.filter(r=>r.state==='ok').length,2);
+    assert.equal(report.retryable,1);
+    assert.equal(JSON.stringify(report).includes('secret'),false);
+    assert.equal((await monitor(true)).queued,1);
+    assert.equal((await monitor(true)).queued,0);
+    await db.exec('reset role');
+    assert.equal(await run(),1);
+    assert.equal(await run(),0);
   } finally {await db.close();}
 });
 

@@ -10,6 +10,70 @@ window.createMemberAdmin = function(client) {
   }
   const date = value => value ? new Date(value).toLocaleString('zh-CN',{hour12:false}) : '暂无';
   const mb = n => (n/1048576).toFixed(2)+' MB';
+  function monitor(parent) {
+    const panel=add(parent,'details','');
+    add(panel,'summary','期刊更新监控 · 全部账号');
+    const box=add(panel,'div','');
+    const stamp=generation;
+    let busy=false, loaded=false, filter='failed';
+    const bj=value=>value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'暂无';
+    async function refresh(retry=false){
+      if(busy || stamp!==generation || !panel.isConnected)return;
+      busy=true;
+      box.replaceChildren();
+      add(box,'p',retry?'正在安排重试…':'正在读取更新记录…');
+      try {
+        const {data,error}=await client.rpc('hub_journal_monitor',{p_retry:retry});
+        if(stamp!==generation || !panel.isConnected)return;
+        if(error || !Array.isArray(data?.rows))throw Error();
+        loaded=true;
+        const rows=data.rows, ok=rows.filter(r=>r.state==='ok').length;
+        const failed=rows.filter(r=>['error','timeout'].includes(r.state));
+        const pending=rows.length-ok-failed.length;
+        box.replaceChildren();
+        add(box,'p',data.day+' 07:30 起至 '+bj(data.time)+'（北京时间）\n按启用的期刊订阅统计，同刊不同账号分别计数，不含关键词。');
+        const stats=add(box,'div','');
+        stats.className='member-stats';
+        for(const [label,value] of [['成功率',rows.length?(100*ok/rows.length).toFixed(1)+'%':'—'],['成功',ok],['失败',failed.length],['待完成',pending]]){
+          add(add(stats,'div',label),'strong',String(value));
+        }
+        const actions=add(box,'div','');
+        actions.style.cssText='display:flex;gap:8px;flex-wrap:wrap;align-items:center';
+        const select=add(actions,'select','');
+        select.setAttribute('aria-label','按更新状态筛选');
+        for(const [key,label] of [['failed','失败'],['pending','待完成'],['ok','成功'],['all','全部 '+rows.length]]){
+          add(select,'option',label).value=key;
+        }
+        select.value=filter;
+        add(actions,'button','刷新结果').onclick=()=>refresh();
+        const btn=add(actions,'button','重试失败任务（'+data.retryable+'）');
+        btn.disabled=!data.retryable;
+        btn.onclick=()=>{if(confirm('让调度器重新检查所有账号中符合条件的失败期刊？'))refresh(true);};
+        if(data.queued)add(box,'p','已安排 '+data.queued+' 条重试，以下为提交前状态，稍后请刷新结果。');
+        else if(failed.length)add(box,'p','最近 5 分钟已调度的任务受保护。未调度的订阅将由定时任务处理。');
+        const list=add(box,'div','');
+        function show(){
+          filter=select.value;
+          list.replaceChildren();
+          const matches=rows.filter(r=>filter==='all'||(filter==='failed'?!!r.reason:filter==='pending'?['waiting','queued'].includes(r.state):r.state==='ok'));
+          if(!matches.length)add(list,'p','该状态下暂无期刊');
+          for(const r of matches){
+            const line=add(list,'div','');
+            line.className='member-line';
+            const info=add(line,'div',r.title+' · '+r.issn);
+            add(info,'small',(r.reason||({ok:'成功',queued:'已排队',waiting:'待完成'})[r.state])+' · 本轮调度 '+r.attempts+' 次\n最近检查 '+bj(r.checked)+'　最近成功 '+bj(r.success));
+          }
+        }
+        select.onchange=show;
+        show();
+      }catch{
+        box.replaceChildren();
+        add(box,'p','未能确认监控结果，请重新读取。');
+        add(box,'button','重新读取').onclick=()=>refresh();
+      }finally{busy=false;}
+    }
+    panel.ontoggle=()=>{if(panel.open&&!loaded)refresh();};
+  }
   function draw(data) {
     body.replaceChildren();
     const members=data.members||[], requests=data.requests||[];
@@ -21,6 +85,7 @@ window.createMemberAdmin = function(client) {
       add(cell,'strong',String(n));
     }
     add(body,'p','活跃按新版工作台在前台使用的账号去重统计，从功能上线起记录。');
+    monitor(body);
     const pending=requests.filter(r=>r.state==='pending');
     add(body,'h3','注册申请 · '+pending.length+' 条待审');
     if (!pending.length) add(body,'p','暂无待审批的邮箱');
